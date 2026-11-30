@@ -29,7 +29,7 @@ require (
 	github.com/sergi/go-diff v1.4.5
 	github.com/shirou/gopsutil/v3 v3.24.5
 	github.com/shurcooL/githubv4 v0.0.0-20220115235240-a14260e6f8a2
-	github.com/sigstore/cosign/v3 v3.1.4
+	github.com/sigstore/cosign/v3 v3.1.6
 	github.com/sigstore/protobuf-specs v0.5.3-0.20261112181914-a84bc5ff572a
 	github.com/sigstore/sigstore v1.11.4
 	github.com/sigstore/sigstore-go v1.4.1
@@ -45,7 +45,7 @@ require (
 	golang.org/x/text v0.44.0
 	google.golang.org/api v0.316.0
 	google.golang.org/protobuf v1.36.12
-	k8s.io/apimachinery v0.37.2
+	k8s.io/apimachinery v0.37.3
 	sigs.k8s.io/bom v0.8.0
 	sigs.k8s.io/mdtoc v1.4.0
 	sigs.k8s.io/promo-tools/v4 v4.8.1
