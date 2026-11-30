@@ -42,6 +42,7 @@ import (
 	"sigs.k8s.io/bom/pkg/license"
 	"sigs.k8s.io/bom/pkg/spdx"
 	"sigs.k8s.io/release-sdk/git"
+	"sigs.k8s.io/release-sdk/object"
 	"sigs.k8s.io/release-utils/command"
 	"sigs.k8s.io/release-utils/log"
 
@@ -167,7 +168,7 @@ type stageImpl interface {
 	CommitEmpty(repo *git.Repo, msg string) error
 	Tag(repo *git.Repo, name, message string) error
 	Merge(repo *git.Repo, rev string) error
-	CheckReleaseBucket(options *build.Options) error
+	ClearStageDirectory(bucket, buildVersion string) error
 	DockerHubLogin() error
 	ConfigureDocker() error
 	MakeCross(version string) error
@@ -285,10 +286,46 @@ func (d *defaultStageImpl) GenerateChangelog(options *changelog.Options) error {
 	return changelog.New(options).Run()
 }
 
-func (d *defaultStageImpl) CheckReleaseBucket(
-	options *build.Options,
-) error {
-	return build.NewInstance(options).CheckReleaseBucket()
+// ClearStageDirectory removes the stage directory of buildVersion in bucket
+// if it exists.
+func (d *defaultStageImpl) ClearStageDirectory(bucket, buildVersion string) error {
+	// The build version names the directory that gets removed recursively,
+	// so it must neither be empty nor contain a path separator or a gsutil
+	// wildcard.
+	if buildVersion == "" || strings.ContainsAny(buildVersion, "/*?[") {
+		return fmt.Errorf("refusing to clear the stage directory of build version %q", buildVersion)
+	}
+
+	gcs := object.NewGCS()
+
+	path, err := gcs.NormalizePath(bucket, release.StagePath, buildVersion)
+	if err != nil {
+		return fmt.Errorf("normalizing the stage directory of %s: %w", buildVersion, err)
+	}
+
+	// Normalizing cleans the path, so that "." or ".." would name the stage
+	// directory or the whole bucket.
+	if want := object.GcsPrefix + strings.TrimPrefix(bucket, object.GcsPrefix) + "/" + release.StagePath + "/" + buildVersion; path != want {
+		return fmt.Errorf("refusing to clear %s, which is not the stage directory of build version %q", path, buildVersion)
+	}
+
+	exists, err := gcs.PathExists(path)
+	if err != nil {
+		return fmt.Errorf("checking the stage directory %s: %w", path, err)
+	}
+
+	if !exists {
+		return nil
+	}
+
+	logrus.Infof("Removing the files of an earlier stage in %s", path)
+
+	// NewGCS removes recursively and concurrently by default.
+	if err := gcs.DeletePath(path); err != nil {
+		return fmt.Errorf("removing the stage directory %s: %w", path, err)
+	}
+
+	return nil
 }
 
 func (d *defaultStageImpl) StageLocalSourceTree(
@@ -1254,8 +1291,16 @@ func (d *DefaultStage) StageArtifacts() error {
 		AllowDup:                   true,
 		ValidateRemoteImageDigests: true,
 	}
-	if err := d.impl.CheckReleaseBucket(pushBuildOptions); err != nil {
-		return fmt.Errorf("check release bucket access: %w", err)
+	// An earlier stage of the same build version may have left files in the
+	// stage directory, which the signing build of SLSA build level 3 would
+	// reject as written outside of this stage run, so it starts empty. Two
+	// stages of the same build version must therefore not run at the same
+	// time. There is no check for write access to the whole bucket, which
+	// the stage accounts can't pass since they can only write below stage/.
+	if err := d.impl.ClearStageDirectory(
+		d.options.Bucket(), d.options.BuildVersion,
+	); err != nil {
+		return fmt.Errorf("clearing the stage directory: %w", err)
 	}
 
 	// Stage the local source tree
@@ -1619,10 +1664,6 @@ func (d *defaultStageImpl) pushStatement(
 	pushBuildOptions := &build.Options{
 		Bucket:   options.Bucket(),
 		AllowDup: true,
-	}
-
-	if err := d.CheckReleaseBucket(pushBuildOptions); err != nil {
-		return fmt.Errorf("check release bucket access: %w", err)
 	}
 
 	// Push the provenance file to GCS

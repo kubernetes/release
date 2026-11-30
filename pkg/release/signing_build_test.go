@@ -493,6 +493,7 @@ func sbMockStageBuild() *cloudbuild.Build {
 	build.Substitutions["_STAGE_BUCKET"] = "gs://" + release.TestBucket
 	build.Substitutions["_STAGE_REGISTRY"] = release.GCRIOPathMock
 	build.BuildTriggerId = sbMockTrigger
+	build.ServiceAccount = "projects/k8s-release/serviceAccounts/" + release.MockStageServiceAccount
 
 	return build
 }
@@ -500,17 +501,21 @@ func sbMockStageBuild() *cloudbuild.Build {
 func TestSigningBuildMockStage(t *testing.T) {
 	t.Parallel()
 
-	// The production signer doesn't sign mock stages, even from its trigger.
+	// The production signer doesn't sign mock stages, even from its trigger
+	// and run as its stage account.
 	build := sbMockStageBuild()
 	build.BuildTriggerId = sbTrigger
+	build.ServiceAccount = release.StageServiceAccount
 
 	st := newSigningBuildTest(t, build)
 	require.ErrorContains(t, st.sut.Run(t.Context()), "is a mock stage")
 	require.Zero(t, st.mock.DownloadStageCallCount())
 	st.requireNothingPublished(t)
 
-	// The mock signer does, from the mock stage trigger.
+	// The mock signer does, from the mock stage trigger and run as the mock
+	// stage account.
 	build.BuildTriggerId = sbMockTrigger
+	build.ServiceAccount = release.MockStageServiceAccount
 	st.opts.Signer = release.SigningBuildMockSigner
 	require.NoError(t, st.sut.Run(t.Context()))
 
@@ -569,6 +574,26 @@ func TestSigningBuildChecksWhoRanTheStage(t *testing.T) {
 			},
 			signer:  release.SigningBuildMockSigner,
 			wantErr: "not by the stage trigger " + sbMockTrigger,
+		},
+		"mock stage account for the production signer": {
+			build: func() *cloudbuild.Build {
+				b := sbStageBuild()
+				b.ServiceAccount = "projects/k8s-release/serviceAccounts/" + release.MockStageServiceAccount
+
+				return b
+			},
+			signer:  release.SigningBuildSigner,
+			wantErr: `ran as "` + release.MockStageServiceAccount + `", not as ` + release.StageServiceAccount,
+		},
+		"production stage account for the mock signer": {
+			build: func() *cloudbuild.Build {
+				b := sbMockStageBuild()
+				b.ServiceAccount = "projects/k8s-release/serviceAccounts/" + release.StageServiceAccount
+
+				return b
+			},
+			signer:  release.SigningBuildMockSigner,
+			wantErr: `ran as "` + release.StageServiceAccount + `", not as ` + release.MockStageServiceAccount,
 		},
 		"another service account": {
 			build: func() *cloudbuild.Build {
@@ -655,6 +680,7 @@ func TestSigningBuildPinsSignerLocations(t *testing.T) {
 			build: func() *cloudbuild.Build {
 				b := sbStageBuild()
 				b.BuildTriggerId = sbMockTrigger
+				b.ServiceAccount = "projects/k8s-release/serviceAccounts/" + release.MockStageServiceAccount
 
 				return b
 			},

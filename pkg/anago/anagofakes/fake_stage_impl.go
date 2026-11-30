@@ -95,15 +95,16 @@ type FakeStageImpl struct {
 	checkPrerequisitesReturnsOnCall map[int]struct {
 		result1 error
 	}
-	CheckReleaseBucketStub        func(*build.Options) error
-	checkReleaseBucketMutex       sync.RWMutex
-	checkReleaseBucketArgsForCall []struct {
-		arg1 *build.Options
+	ClearStageDirectoryStub        func(string, string) error
+	clearStageDirectoryMutex       sync.RWMutex
+	clearStageDirectoryArgsForCall []struct {
+		arg1 string
+		arg2 string
 	}
-	checkReleaseBucketReturns struct {
+	clearStageDirectoryReturns struct {
 		result1 error
 	}
-	checkReleaseBucketReturnsOnCall map[int]struct {
+	clearStageDirectoryReturnsOnCall map[int]struct {
 		result1 error
 	}
 	CheckoutStub        func(*git.Repo, string, ...string) error
@@ -877,18 +878,19 @@ func (fake *FakeStageImpl) CheckPrerequisitesReturnsOnCall(i int, result1 error)
 	}{result1}
 }
 
-func (fake *FakeStageImpl) CheckReleaseBucket(arg1 *build.Options) error {
-	fake.checkReleaseBucketMutex.Lock()
-	ret, specificReturn := fake.checkReleaseBucketReturnsOnCall[len(fake.checkReleaseBucketArgsForCall)]
-	fake.checkReleaseBucketArgsForCall = append(fake.checkReleaseBucketArgsForCall, struct {
-		arg1 *build.Options
-	}{arg1})
-	stub := fake.CheckReleaseBucketStub
-	fakeReturns := fake.checkReleaseBucketReturns
-	fake.recordInvocation("CheckReleaseBucket", []interface{}{arg1})
-	fake.checkReleaseBucketMutex.Unlock()
+func (fake *FakeStageImpl) ClearStageDirectory(arg1 string, arg2 string) error {
+	fake.clearStageDirectoryMutex.Lock()
+	ret, specificReturn := fake.clearStageDirectoryReturnsOnCall[len(fake.clearStageDirectoryArgsForCall)]
+	fake.clearStageDirectoryArgsForCall = append(fake.clearStageDirectoryArgsForCall, struct {
+		arg1 string
+		arg2 string
+	}{arg1, arg2})
+	stub := fake.ClearStageDirectoryStub
+	fakeReturns := fake.clearStageDirectoryReturns
+	fake.recordInvocation("ClearStageDirectory", []interface{}{arg1, arg2})
+	fake.clearStageDirectoryMutex.Unlock()
 	if stub != nil {
-		return stub(arg1)
+		return stub(arg1, arg2)
 	}
 	if specificReturn {
 		return ret.result1
@@ -896,44 +898,44 @@ func (fake *FakeStageImpl) CheckReleaseBucket(arg1 *build.Options) error {
 	return fakeReturns.result1
 }
 
-func (fake *FakeStageImpl) CheckReleaseBucketCallCount() int {
-	fake.checkReleaseBucketMutex.RLock()
-	defer fake.checkReleaseBucketMutex.RUnlock()
-	return len(fake.checkReleaseBucketArgsForCall)
+func (fake *FakeStageImpl) ClearStageDirectoryCallCount() int {
+	fake.clearStageDirectoryMutex.RLock()
+	defer fake.clearStageDirectoryMutex.RUnlock()
+	return len(fake.clearStageDirectoryArgsForCall)
 }
 
-func (fake *FakeStageImpl) CheckReleaseBucketCalls(stub func(*build.Options) error) {
-	fake.checkReleaseBucketMutex.Lock()
-	defer fake.checkReleaseBucketMutex.Unlock()
-	fake.CheckReleaseBucketStub = stub
+func (fake *FakeStageImpl) ClearStageDirectoryCalls(stub func(string, string) error) {
+	fake.clearStageDirectoryMutex.Lock()
+	defer fake.clearStageDirectoryMutex.Unlock()
+	fake.ClearStageDirectoryStub = stub
 }
 
-func (fake *FakeStageImpl) CheckReleaseBucketArgsForCall(i int) *build.Options {
-	fake.checkReleaseBucketMutex.RLock()
-	defer fake.checkReleaseBucketMutex.RUnlock()
-	argsForCall := fake.checkReleaseBucketArgsForCall[i]
-	return argsForCall.arg1
+func (fake *FakeStageImpl) ClearStageDirectoryArgsForCall(i int) (string, string) {
+	fake.clearStageDirectoryMutex.RLock()
+	defer fake.clearStageDirectoryMutex.RUnlock()
+	argsForCall := fake.clearStageDirectoryArgsForCall[i]
+	return argsForCall.arg1, argsForCall.arg2
 }
 
-func (fake *FakeStageImpl) CheckReleaseBucketReturns(result1 error) {
-	fake.checkReleaseBucketMutex.Lock()
-	defer fake.checkReleaseBucketMutex.Unlock()
-	fake.CheckReleaseBucketStub = nil
-	fake.checkReleaseBucketReturns = struct {
+func (fake *FakeStageImpl) ClearStageDirectoryReturns(result1 error) {
+	fake.clearStageDirectoryMutex.Lock()
+	defer fake.clearStageDirectoryMutex.Unlock()
+	fake.ClearStageDirectoryStub = nil
+	fake.clearStageDirectoryReturns = struct {
 		result1 error
 	}{result1}
 }
 
-func (fake *FakeStageImpl) CheckReleaseBucketReturnsOnCall(i int, result1 error) {
-	fake.checkReleaseBucketMutex.Lock()
-	defer fake.checkReleaseBucketMutex.Unlock()
-	fake.CheckReleaseBucketStub = nil
-	if fake.checkReleaseBucketReturnsOnCall == nil {
-		fake.checkReleaseBucketReturnsOnCall = make(map[int]struct {
+func (fake *FakeStageImpl) ClearStageDirectoryReturnsOnCall(i int, result1 error) {
+	fake.clearStageDirectoryMutex.Lock()
+	defer fake.clearStageDirectoryMutex.Unlock()
+	fake.ClearStageDirectoryStub = nil
+	if fake.clearStageDirectoryReturnsOnCall == nil {
+		fake.clearStageDirectoryReturnsOnCall = make(map[int]struct {
 			result1 error
 		})
 	}
-	fake.checkReleaseBucketReturnsOnCall[i] = struct {
+	fake.clearStageDirectoryReturnsOnCall[i] = struct {
 		result1 error
 	}{result1}
 }

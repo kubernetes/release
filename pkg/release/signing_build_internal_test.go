@@ -55,7 +55,7 @@ func TestParseStageBuild(t *testing.T) {
 			build := FixtureStageBuild()
 			tc.change(build)
 
-			stage, err := parseStageBuild(build, FixtureStageTrigger)
+			stage, err := parseStageBuild(build, FixtureStageTrigger, StageServiceAccount)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 
@@ -71,6 +71,21 @@ func TestParseStageBuild(t *testing.T) {
 			}, stage)
 		})
 	}
+}
+
+func TestParseStageBuildMockAccount(t *testing.T) {
+	t.Parallel()
+
+	// A mock stage runs as the mock stage account, which is the expected one
+	// for the mock signer and not for the production signer.
+	build := FixtureStageBuild()
+	build.ServiceAccount = "projects/k8s-release/serviceAccounts/" + MockStageServiceAccount
+
+	_, err := parseStageBuild(build, FixtureStageTrigger, MockStageServiceAccount)
+	require.NoError(t, err)
+
+	_, err = parseStageBuild(build, FixtureStageTrigger, StageServiceAccount)
+	require.ErrorContains(t, err, "not as "+StageServiceAccount)
 }
 
 func TestResolvedDependenciesWithoutSource(t *testing.T) {

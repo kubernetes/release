@@ -77,10 +77,11 @@ the signing build fails for a stage build whose substitutions name others:
 The signature and certificate files `krel release` adds to the stage
 directory later (`.sig`, `.cert`) are not subjects, like in `provenance.json`.
 
-The signing build only signs stage builds the stage trigger of their kind
-started, production or mock, that ran as
-`krel-stage@k8s-release.iam.gserviceaccount.com`: Cloud Build announces every
-build of the project, also ones submitted by hand.
+The signing build only signs stage builds started by the stage trigger of
+their kind: production stages that ran as
+`krel-stage@k8s-release.iam.gserviceaccount.com` and mock stages that ran as
+`krel-stage-mock@k8s-release.iam.gserviceaccount.com`. Cloud Build announces
+every build of the project, also ones submitted by hand.
 
 Before it signs, the signing build checks that the staged files and images
 are the ones the stage build wrote: every staged file has to have been
@@ -89,7 +90,9 @@ object, listed after the download, and every image the tags of the stage
 resolve to has to have been uploaded to its repository while the stage build
 ran. A file replaced or an image tag moved after the stage build fails the
 signing build. This doesn't cover writes by another build that runs at the
-same time as the stage build.
+same time as the stage build. A stage clears the stage directory of its
+build version first, so that a rerun of the same build version leaves no
+older files there.
 
 Running the signing build again for the same stage build keeps a bundle that
 verifies as the signer's and holds the same statement, and signs it again

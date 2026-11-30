@@ -10,10 +10,11 @@
 # build as krel-provenance-builder@k8s-releng-prod.iam.gserviceaccount.com,
 # the only account that can impersonate the signer in _SIGNER, or as the
 # mock builder for the mock signer. krel checks that the build is a
-# successful stage, started by the production or mock stage trigger and run
-# as krel-stage@k8s-release.iam.gserviceaccount.com, and that it staged to
-# the bucket and registry of the signer, the production ones for nomock
-# stages or the mock ones.
+# successful stage, started by the production stage trigger and run as
+# krel-stage@k8s-release.iam.gserviceaccount.com, or by the mock stage
+# trigger and run as krel-stage-mock@k8s-release.iam.gserviceaccount.com,
+# and that it staged to the bucket and registry of the signer, the
+# production ones for nomock stages or the mock ones.
 timeout: 3600s
 
 steps:
