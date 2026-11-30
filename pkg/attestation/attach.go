@@ -62,6 +62,12 @@ type AttacherOptions struct {
 
 	// Timeout bounds the registry requests for one image.
 	Timeout time.Duration
+
+	// ExactBundle makes only a referrer with the same bundle count as
+	// attached already, not any one with the same statement. A statement
+	// built from public data can be signed by anyone who can write to the
+	// repository, and such a bundle must not stop the real one.
+	ExactBundle bool
 }
 
 // Attacher attaches signed statements to the container images they are
@@ -89,6 +95,7 @@ func (a *Attacher) SetImpl(impl attacherImplementation) {
 //counterfeiter:generate . attacherImplementation
 type attacherImplementation interface {
 	HasBundle(ctx context.Context, ref name.Digest, predicateType string, payload []byte) (bool, error)
+	HasExactBundle(ctx context.Context, ref name.Digest, predicateType string, bundle []byte) (bool, error)
 	AttachBundle(ctx context.Context, ref name.Digest, bundle []byte, predicateType string) error
 }
 
@@ -158,7 +165,17 @@ func (a *Attacher) attach(ref name.Digest, bundle []byte, predicateType string, 
 	ctx, cancel := context.WithTimeout(context.Background(), a.options.Timeout)
 	defer cancel()
 
-	exists, err := a.impl.HasBundle(ctx, ref, predicateType, payload)
+	var (
+		exists bool
+		err    error
+	)
+
+	if a.options.ExactBundle {
+		exists, err = a.impl.HasExactBundle(ctx, ref, predicateType, bundle)
+	} else {
+		exists, err = a.impl.HasBundle(ctx, ref, predicateType, payload)
+	}
+
 	if err != nil {
 		return false, fmt.Errorf("looking up the attestations of %s: %w", ref, err)
 	}
@@ -211,6 +228,33 @@ type defaultAttacherImpl struct{}
 // HasBundle returns whether the image has a sigstore bundle referrer of the
 // predicate type whose DSSE envelope carries the payload.
 func (*defaultAttacherImpl) HasBundle(ctx context.Context, ref name.Digest, predicateType string, payload []byte) (bool, error) {
+	return hasReferrer(ctx, ref, predicateType, func(data []byte) bool {
+		// Only the statement matters here, so the bundle is parsed without
+		// validating the rest of it. A layer that isn't a bundle isn't ours.
+		existing := &protobundle.Bundle{}
+		if err := protojson.Unmarshal(data, existing); err != nil {
+			return false
+		}
+
+		envelope := existing.GetDsseEnvelope()
+
+		return envelope != nil && bytes.Equal(envelope.GetPayload(), payload)
+	})
+}
+
+// HasExactBundle returns whether the image has a sigstore bundle referrer of
+// the predicate type which is the bundle, byte for byte.
+func (*defaultAttacherImpl) HasExactBundle(
+	ctx context.Context, ref name.Digest, predicateType string, bundle []byte,
+) (bool, error) {
+	return hasReferrer(ctx, ref, predicateType, func(data []byte) bool {
+		return bytes.Equal(data, bundle)
+	})
+}
+
+// hasReferrer returns whether the image has a sigstore bundle referrer of the
+// predicate type with a bundle layer that matches.
+func hasReferrer(ctx context.Context, ref name.Digest, predicateType string, matches func([]byte) bool) (bool, error) {
 	opts := []remote.Option{remote.WithContext(ctx), remote.WithAuthFromKeychain(google.Keychain)}
 
 	index, err := remote.Referrers(ref, opts...)
@@ -228,7 +272,7 @@ func (*defaultAttacherImpl) HasBundle(ctx context.Context, ref name.Digest, pred
 			continue
 		}
 
-		same, err := bundleCarries(ref.Context().Digest(manifest.Manifests[i].Digest.String()), payload, opts)
+		same, err := referrerMatches(ref.Context().Digest(manifest.Manifests[i].Digest.String()), matches, opts)
 		if err != nil {
 			return false, err
 		}
@@ -241,11 +285,11 @@ func (*defaultAttacherImpl) HasBundle(ctx context.Context, ref name.Digest, pred
 	return false, nil
 }
 
-// bundleCarries returns whether a sigstore bundle layer of the referrer has
-// a DSSE envelope with the payload. Only layers which the manifest of the
-// referrer names as sigstore bundles of at most maxBundleSize get read, so
-// that a large layer planted on an image can't exhaust the signing step.
-func bundleCarries(referrer name.Digest, payload []byte, opts []remote.Option) (bool, error) {
+// referrerMatches returns whether a sigstore bundle layer of the referrer
+// matches. Only layers which the manifest of the referrer names as sigstore
+// bundles of at most maxBundleSize get read, so that a large layer planted on
+// an image can't exhaust the signing step.
+func referrerMatches(referrer name.Digest, matches func([]byte) bool, opts []remote.Option) (bool, error) {
 	img, err := remote.Image(referrer, opts...)
 	if err != nil {
 		return false, fmt.Errorf("reading the referrer %s: %w", referrer, err)
@@ -272,14 +316,7 @@ func bundleCarries(referrer name.Digest, payload []byte, opts []remote.Option) (
 			continue
 		}
 
-		// Only the statement matters here, so the bundle is parsed without
-		// validating the rest of it. A layer that isn't a bundle isn't ours.
-		existing := &protobundle.Bundle{}
-		if err := protojson.Unmarshal(data, existing); err != nil {
-			continue
-		}
-
-		if envelope := existing.GetDsseEnvelope(); envelope != nil && bytes.Equal(envelope.GetPayload(), payload) {
+		if matches(data) {
 			return true, nil
 		}
 	}

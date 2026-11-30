@@ -86,6 +86,24 @@ func signedImageStatement(payload string) *SignedStatement {
 	}
 }
 
+func TestAttachToImagesExactBundle(t *testing.T) {
+	t.Parallel()
+
+	mock := &attestationfakes.FakeAttacherImplementation{}
+	sut := NewAttacher(&AttacherOptions{Repository: "gcr.io/k8s-staging-kubernetes", ExactBundle: true})
+	sut.SetImpl(mock)
+
+	_, err := sut.AttachToImages(signedImageStatement(imageStatement()), []byte("bundle"))
+	require.NoError(t, err)
+	require.Zero(t, mock.HasBundleCallCount(), "another bundle of the statement doesn't count")
+	require.NotZero(t, mock.HasExactBundleCallCount())
+
+	for i := range mock.HasExactBundleCallCount() {
+		_, _, _, bundle := mock.HasExactBundleArgsForCall(i)
+		require.Equal(t, []byte("bundle"), bundle, "only this bundle counts as attached")
+	}
+}
+
 func TestAttachToImages(t *testing.T) {
 	t.Parallel()
 
@@ -223,6 +241,7 @@ func TestAttachToImages(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, len(tc.attached), attached)
 			require.Equal(t, len(tc.attached), mock.AttachBundleCallCount())
+			require.Zero(t, mock.HasExactBundleCallCount(), "any bundle with the statement counts by default")
 
 			for i := range mock.HasBundleCallCount() {
 				_, _, predicateType, payload := mock.HasBundleArgsForCall(i)
@@ -337,6 +356,20 @@ func TestAttachBundleToRegistry(t *testing.T) {
 			exists, err = impl.HasBundle(ctx, ref, "https://spdx.dev/Document", []byte(ours))
 			require.NoError(t, err)
 			require.False(t, exists)
+
+			// With the exact bundle, another bundle of the same statement,
+			// like one signed by someone else, doesn't count.
+			ourBundle := append(testBundle(t, ours), ' ')
+
+			exists, err = impl.HasExactBundle(ctx, ref, provenanceType, ourBundle)
+			require.NoError(t, err)
+			require.False(t, exists)
+
+			require.NoError(t, impl.AttachBundle(ctx, ref, ourBundle, provenanceType))
+
+			exists, err = impl.HasExactBundle(ctx, ref, provenanceType, ourBundle)
+			require.NoError(t, err)
+			require.True(t, exists)
 		})
 	}
 }

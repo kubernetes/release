@@ -27,13 +27,8 @@ import (
 type FakeAttacherImplementation struct {
 	AttachBundleStub        func(context.Context, name.Digest, []byte, string) error
 	attachBundleMutex       sync.RWMutex
-	attachBundleArgsForCall []struct {
-		arg1 context.Context
-		arg2 name.Digest
-		arg3 []byte
-		arg4 string
-	}
-	attachBundleReturns struct {
+	attachBundleArgsForCall []FakeAttacherImplementationAttachBundleArgs
+	attachBundleReturns     struct {
 		result1 error
 	}
 	attachBundleReturnsOnCall map[int]struct {
@@ -41,13 +36,8 @@ type FakeAttacherImplementation struct {
 	}
 	HasBundleStub        func(context.Context, name.Digest, string, []byte) (bool, error)
 	hasBundleMutex       sync.RWMutex
-	hasBundleArgsForCall []struct {
-		arg1 context.Context
-		arg2 name.Digest
-		arg3 string
-		arg4 []byte
-	}
-	hasBundleReturns struct {
+	hasBundleArgsForCall []FakeAttacherImplementationHasBundleArgs
+	hasBundleReturns     struct {
 		result1 bool
 		result2 error
 	}
@@ -55,8 +45,44 @@ type FakeAttacherImplementation struct {
 		result1 bool
 		result2 error
 	}
+	HasExactBundleStub        func(context.Context, name.Digest, string, []byte) (bool, error)
+	hasExactBundleMutex       sync.RWMutex
+	hasExactBundleArgsForCall []FakeAttacherImplementationHasExactBundleArgs
+	hasExactBundleReturns     struct {
+		result1 bool
+		result2 error
+	}
+	hasExactBundleReturnsOnCall map[int]struct {
+		result1 bool
+		result2 error
+	}
 	invocations      map[string][][]interface{}
+	callOrder        []string
 	invocationsMutex sync.RWMutex
+}
+
+// FakeAttacherImplementationAttachBundleArgs holds the arguments of one call to AttachBundle.
+type FakeAttacherImplementationAttachBundleArgs struct {
+	Arg1 context.Context
+	Arg2 name.Digest
+	Arg3 []byte
+	Arg4 string
+}
+
+// FakeAttacherImplementationHasBundleArgs holds the arguments of one call to HasBundle.
+type FakeAttacherImplementationHasBundleArgs struct {
+	Arg1 context.Context
+	Arg2 name.Digest
+	Arg3 string
+	Arg4 []byte
+}
+
+// FakeAttacherImplementationHasExactBundleArgs holds the arguments of one call to HasExactBundle.
+type FakeAttacherImplementationHasExactBundleArgs struct {
+	Arg1 context.Context
+	Arg2 name.Digest
+	Arg3 string
+	Arg4 []byte
 }
 
 func (fake *FakeAttacherImplementation) AttachBundle(arg1 context.Context, arg2 name.Digest, arg3 []byte, arg4 string) error {
@@ -67,12 +93,7 @@ func (fake *FakeAttacherImplementation) AttachBundle(arg1 context.Context, arg2 
 	}
 	fake.attachBundleMutex.Lock()
 	ret, specificReturn := fake.attachBundleReturnsOnCall[len(fake.attachBundleArgsForCall)]
-	fake.attachBundleArgsForCall = append(fake.attachBundleArgsForCall, struct {
-		arg1 context.Context
-		arg2 name.Digest
-		arg3 []byte
-		arg4 string
-	}{arg1, arg2, arg3Copy, arg4})
+	fake.attachBundleArgsForCall = append(fake.attachBundleArgsForCall, FakeAttacherImplementationAttachBundleArgs{arg1, arg2, arg3Copy, arg4})
 	stub := fake.AttachBundleStub
 	fakeReturns := fake.attachBundleReturns
 	fake.recordInvocation("AttachBundle", []interface{}{arg1, arg2, arg3Copy, arg4})
@@ -102,7 +123,15 @@ func (fake *FakeAttacherImplementation) AttachBundleArgsForCall(i int) (context.
 	fake.attachBundleMutex.RLock()
 	defer fake.attachBundleMutex.RUnlock()
 	argsForCall := fake.attachBundleArgsForCall[i]
-	return argsForCall.arg1, argsForCall.arg2, argsForCall.arg3, argsForCall.arg4
+	return argsForCall.Arg1, argsForCall.Arg2, argsForCall.Arg3, argsForCall.Arg4
+}
+
+func (fake *FakeAttacherImplementation) AttachBundleArgs() []FakeAttacherImplementationAttachBundleArgs {
+	fake.attachBundleMutex.RLock()
+	defer fake.attachBundleMutex.RUnlock()
+	args := make([]FakeAttacherImplementationAttachBundleArgs, len(fake.attachBundleArgsForCall))
+	copy(args, fake.attachBundleArgsForCall)
+	return args
 }
 
 func (fake *FakeAttacherImplementation) AttachBundleReturns(result1 error) {
@@ -136,12 +165,7 @@ func (fake *FakeAttacherImplementation) HasBundle(arg1 context.Context, arg2 nam
 	}
 	fake.hasBundleMutex.Lock()
 	ret, specificReturn := fake.hasBundleReturnsOnCall[len(fake.hasBundleArgsForCall)]
-	fake.hasBundleArgsForCall = append(fake.hasBundleArgsForCall, struct {
-		arg1 context.Context
-		arg2 name.Digest
-		arg3 string
-		arg4 []byte
-	}{arg1, arg2, arg3, arg4Copy})
+	fake.hasBundleArgsForCall = append(fake.hasBundleArgsForCall, FakeAttacherImplementationHasBundleArgs{arg1, arg2, arg3, arg4Copy})
 	stub := fake.HasBundleStub
 	fakeReturns := fake.hasBundleReturns
 	fake.recordInvocation("HasBundle", []interface{}{arg1, arg2, arg3, arg4Copy})
@@ -171,7 +195,15 @@ func (fake *FakeAttacherImplementation) HasBundleArgsForCall(i int) (context.Con
 	fake.hasBundleMutex.RLock()
 	defer fake.hasBundleMutex.RUnlock()
 	argsForCall := fake.hasBundleArgsForCall[i]
-	return argsForCall.arg1, argsForCall.arg2, argsForCall.arg3, argsForCall.arg4
+	return argsForCall.Arg1, argsForCall.Arg2, argsForCall.Arg3, argsForCall.Arg4
+}
+
+func (fake *FakeAttacherImplementation) HasBundleArgs() []FakeAttacherImplementationHasBundleArgs {
+	fake.hasBundleMutex.RLock()
+	defer fake.hasBundleMutex.RUnlock()
+	args := make([]FakeAttacherImplementationHasBundleArgs, len(fake.hasBundleArgsForCall))
+	copy(args, fake.hasBundleArgsForCall)
+	return args
 }
 
 func (fake *FakeAttacherImplementation) HasBundleReturns(result1 bool, result2 error) {
@@ -200,6 +232,81 @@ func (fake *FakeAttacherImplementation) HasBundleReturnsOnCall(i int, result1 bo
 	}{result1, result2}
 }
 
+func (fake *FakeAttacherImplementation) HasExactBundle(arg1 context.Context, arg2 name.Digest, arg3 string, arg4 []byte) (bool, error) {
+	var arg4Copy []byte
+	if arg4 != nil {
+		arg4Copy = make([]byte, len(arg4))
+		copy(arg4Copy, arg4)
+	}
+	fake.hasExactBundleMutex.Lock()
+	ret, specificReturn := fake.hasExactBundleReturnsOnCall[len(fake.hasExactBundleArgsForCall)]
+	fake.hasExactBundleArgsForCall = append(fake.hasExactBundleArgsForCall, FakeAttacherImplementationHasExactBundleArgs{arg1, arg2, arg3, arg4Copy})
+	stub := fake.HasExactBundleStub
+	fakeReturns := fake.hasExactBundleReturns
+	fake.recordInvocation("HasExactBundle", []interface{}{arg1, arg2, arg3, arg4Copy})
+	fake.hasExactBundleMutex.Unlock()
+	if stub != nil {
+		return stub(arg1, arg2, arg3, arg4)
+	}
+	if specificReturn {
+		return ret.result1, ret.result2
+	}
+	return fakeReturns.result1, fakeReturns.result2
+}
+
+func (fake *FakeAttacherImplementation) HasExactBundleCallCount() int {
+	fake.hasExactBundleMutex.RLock()
+	defer fake.hasExactBundleMutex.RUnlock()
+	return len(fake.hasExactBundleArgsForCall)
+}
+
+func (fake *FakeAttacherImplementation) HasExactBundleCalls(stub func(context.Context, name.Digest, string, []byte) (bool, error)) {
+	fake.hasExactBundleMutex.Lock()
+	defer fake.hasExactBundleMutex.Unlock()
+	fake.HasExactBundleStub = stub
+}
+
+func (fake *FakeAttacherImplementation) HasExactBundleArgsForCall(i int) (context.Context, name.Digest, string, []byte) {
+	fake.hasExactBundleMutex.RLock()
+	defer fake.hasExactBundleMutex.RUnlock()
+	argsForCall := fake.hasExactBundleArgsForCall[i]
+	return argsForCall.Arg1, argsForCall.Arg2, argsForCall.Arg3, argsForCall.Arg4
+}
+
+func (fake *FakeAttacherImplementation) HasExactBundleArgs() []FakeAttacherImplementationHasExactBundleArgs {
+	fake.hasExactBundleMutex.RLock()
+	defer fake.hasExactBundleMutex.RUnlock()
+	args := make([]FakeAttacherImplementationHasExactBundleArgs, len(fake.hasExactBundleArgsForCall))
+	copy(args, fake.hasExactBundleArgsForCall)
+	return args
+}
+
+func (fake *FakeAttacherImplementation) HasExactBundleReturns(result1 bool, result2 error) {
+	fake.hasExactBundleMutex.Lock()
+	defer fake.hasExactBundleMutex.Unlock()
+	fake.HasExactBundleStub = nil
+	fake.hasExactBundleReturns = struct {
+		result1 bool
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *FakeAttacherImplementation) HasExactBundleReturnsOnCall(i int, result1 bool, result2 error) {
+	fake.hasExactBundleMutex.Lock()
+	defer fake.hasExactBundleMutex.Unlock()
+	fake.HasExactBundleStub = nil
+	if fake.hasExactBundleReturnsOnCall == nil {
+		fake.hasExactBundleReturnsOnCall = make(map[int]struct {
+			result1 bool
+			result2 error
+		})
+	}
+	fake.hasExactBundleReturnsOnCall[i] = struct {
+		result1 bool
+		result2 error
+	}{result1, result2}
+}
+
 func (fake *FakeAttacherImplementation) Invocations() map[string][][]interface{} {
 	fake.invocationsMutex.RLock()
 	defer fake.invocationsMutex.RUnlock()
@@ -210,9 +317,18 @@ func (fake *FakeAttacherImplementation) Invocations() map[string][][]interface{}
 	return copiedInvocations
 }
 
+func (fake *FakeAttacherImplementation) CallOrder() []string {
+	fake.invocationsMutex.RLock()
+	defer fake.invocationsMutex.RUnlock()
+	order := make([]string, len(fake.callOrder))
+	copy(order, fake.callOrder)
+	return order
+}
+
 func (fake *FakeAttacherImplementation) recordInvocation(key string, args []interface{}) {
 	fake.invocationsMutex.Lock()
 	defer fake.invocationsMutex.Unlock()
+	fake.callOrder = append(fake.callOrder, key)
 	if fake.invocations == nil {
 		fake.invocations = map[string][][]interface{}{}
 	}
