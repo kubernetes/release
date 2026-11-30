@@ -137,4 +137,4 @@ substitutions:
   # _STAGE_REGISTRY is set by krel gcb to the mock or production registry of
   # the staged images, the only one the provenance of the images gets
   # attached in. We default to the mock registry, like the bucket.
-  _STAGE_REGISTRY: "gcr.io/k8s-staging-kubernetes/mock"
+  _STAGE_REGISTRY: "us-central1-docker.pkg.dev/k8s-staging-images/kubernetes-mock"

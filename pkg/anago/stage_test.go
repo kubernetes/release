@@ -499,9 +499,9 @@ func TestStageArtifacts(t *testing.T) {
 			prepare:     func(*anagofakes.FakeStageImpl) {},
 			shouldError: false,
 		},
-		{ // CheckReleaseBucket fails
+		{ // ClearStageDirectory fails
 			prepare: func(mock *anagofakes.FakeStageImpl) {
-				mock.CheckReleaseBucketReturns(err)
+				mock.ClearStageDirectoryReturns(err)
 			},
 			shouldError: true,
 		},
@@ -699,6 +699,68 @@ func TestStageArtifactsWritesSBOMAfterPush(t *testing.T) {
 		require.Equal(t, strings.Repeat("b", 64), pkg.Checksum["SHA256"])
 		require.Contains(t, pkg.ExternalRefs[0].Locator, "@sha256%3A"+strings.Repeat("b", 64)+"?")
 	}
+}
+
+func TestStageArtifactsClearsStageDirectoryFirst(t *testing.T) {
+	opts := anago.DefaultStageOptions()
+	opts.BuildVersion = "v1.38.0-beta.0.899+9f140ee0061e18"
+	sut := anago.NewDefaultStage(opts)
+	mock := &anagofakes.FakeStageImpl{}
+	mock.GenerateAttestationReturns(&intoto.Statement{}, nil)
+	mock.GetProvenanceSubjectsReturns([]*intoto.ResourceDescriptor{}, nil)
+	mock.GetOutputDirSubjectsReturns([]*intoto.ResourceDescriptor{}, nil)
+	mock.GetImageSubjectsReturns([]*intoto.ResourceDescriptor{testImageSubject}, nil)
+	mock.GenerateSourceTreeBOMReturns(&spdx.Document{}, nil)
+	mock.GenerateVersionArtifactsBOMReturns(imageSBOM(t, "kube-apiserver-amd64"), nil)
+
+	var steps []string
+
+	mock.ClearStageDirectoryCalls(func(string, string) error {
+		steps = append(steps, "clear")
+
+		return nil
+	})
+	mock.StageLocalSourceTreeCalls(func(*build.Options, string, string) error {
+		steps = append(steps, "stage source tree")
+
+		return nil
+	})
+	mock.PushReleaseArtifactsCalls(func(*build.Options, string, string) error {
+		steps = append(steps, "push")
+
+		return nil
+	})
+	sut.SetImpl(mock)
+	sut.SetState(generateTestingStageState(&testStateParameters{versionsTag: &testVersionTag}))
+
+	require.NoError(t, sut.GenerateBillOfMaterials())
+	require.NoError(t, sut.StageArtifacts())
+
+	// The stage directory of the build version gets cleared once, before
+	// anything is written to it
+	require.Equal(t, 1, mock.ClearStageDirectoryCallCount())
+	bucket, buildVersion := mock.ClearStageDirectoryArgsForCall(0)
+	require.Equal(t, opts.Bucket(), bucket)
+	require.Equal(t, opts.BuildVersion, buildVersion)
+	require.Equal(t, "clear", steps[0])
+	require.Contains(t, steps, "stage source tree")
+	require.Contains(t, steps, "push")
+}
+
+func TestStageArtifactsStopsWhenClearingFails(t *testing.T) {
+	sut := anago.NewDefaultStage(anago.DefaultStageOptions())
+	mock := &anagofakes.FakeStageImpl{}
+	mock.GenerateAttestationReturns(&intoto.Statement{}, nil)
+	mock.ClearStageDirectoryReturns(err)
+	sut.SetImpl(mock)
+	sut.SetState(generateTestingStageState(&testStateParameters{versionsTag: &testVersionTag}))
+
+	require.ErrorIs(t, sut.StageArtifacts(), err)
+
+	// Nothing gets staged into a directory that wasn't cleared
+	require.Zero(t, mock.StageLocalSourceTreeCallCount())
+	require.Zero(t, mock.PushContainerImagesCallCount())
+	require.Zero(t, mock.PushReleaseArtifactsCallCount())
 }
 
 func TestStageArtifactsWithoutArtifactsSBOM(t *testing.T) {

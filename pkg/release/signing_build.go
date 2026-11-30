@@ -79,9 +79,14 @@ const (
 	// in the stage directory.
 	SigningBuildFinalProvenanceFilename = "final-provenance-v2.json"
 
-	// StageServiceAccount is the service account stage builds run as, from
-	// their triggers.
+	// StageServiceAccount is the service account production stage builds run
+	// as, from their trigger.
 	StageServiceAccount = "krel-stage@k8s-release.iam.gserviceaccount.com"
+
+	// MockStageServiceAccount is the service account mock stage builds run
+	// as, from their trigger. Mock stages may build forks, so it can't write
+	// the production bucket and registry.
+	MockStageServiceAccount = "krel-stage-mock@k8s-release.iam.gserviceaccount.com"
 
 	// stageBuildTag tags the Cloud Build jobs krel submits for a stage.
 	stageBuildTag = "STAGE"
@@ -262,12 +267,12 @@ func (s *SigningBuild) checkStage(ctx context.Context) (*cloudbuild.Build, *stag
 		return nil, nil, fmt.Errorf("reading stage build %s: %w", s.options.BuildID, err)
 	}
 
-	triggerID := s.options.StageTriggerID
+	triggerID, account := s.options.StageTriggerID, StageServiceAccount
 	if s.options.Signer == SigningBuildMockSigner {
-		triggerID = s.options.MockStageTriggerID
+		triggerID, account = s.options.MockStageTriggerID, MockStageServiceAccount
 	}
 
-	stage, err := parseStageBuild(build, triggerID)
+	stage, err := parseStageBuild(build, triggerID, account)
 	if err != nil {
 		return nil, nil, fmt.Errorf("stage build %s: %w", s.options.BuildID, err)
 	}
@@ -601,11 +606,11 @@ func (s *SigningBuild) publish(registry, dir string, statements []*namedStatemen
 }
 
 // parseStageBuild checks that the build is a successful stage, run by the
-// stage trigger with the ID triggerID as StageServiceAccount, and reads what
-// the signing build needs from its record. Cloud Build announces every build
-// of the project, also the ones release managers submit by hand, which must
-// not get signed provenance.
-func parseStageBuild(build *cloudbuild.Build, triggerID string) (stage *stageBuild, err error) {
+// stage trigger with the ID triggerID as the service account in account,
+// and reads what the signing build needs from its record. Cloud Build
+// announces every build of the project, also the ones release managers
+// submit by hand, which must not get signed provenance.
+func parseStageBuild(build *cloudbuild.Build, triggerID, account string) (stage *stageBuild, err error) {
 	if build.Status != "SUCCESS" {
 		return nil, fmt.Errorf("its status is %s, not SUCCESS", build.Status)
 	}
@@ -618,8 +623,8 @@ func parseStageBuild(build *cloudbuild.Build, triggerID string) (stage *stageBui
 		return nil, fmt.Errorf("it was started by trigger %q, not by the stage trigger %s", build.BuildTriggerId, triggerID)
 	}
 
-	if account := serviceAccountEmail(build.ServiceAccount); account != StageServiceAccount {
-		return nil, fmt.Errorf("it ran as %q, not as %s", account, StageServiceAccount)
+	if ranAs := serviceAccountEmail(build.ServiceAccount); ranAs != account {
+		return nil, fmt.Errorf("it ran as %q, not as %s", ranAs, account)
 	}
 
 	if !slices.Contains(build.Tags, stageBuildTag) {

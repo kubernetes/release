@@ -45,9 +45,10 @@ bundles next to the provenance of the stage itself, which it doesn't touch:
   stage/<build version>/` + release.SigningBuildImageProvenanceFilename + `  the staged images, also attached to them
   stage/<build version>/<version>/` + release.SigningBuildFinalProvenanceFilename + `  the files of the release
 
-It only signs builds of the stage trigger set with --stage-trigger-id, or
---mock-stage-trigger-id for the mock signer, that ran as
-` + release.StageServiceAccount + `.
+It only signs builds of the stage trigger set with --stage-trigger-id that ran
+as ` + release.StageServiceAccount + `. The mock signer
+only signs builds of the one set with --mock-stage-trigger-id that ran as
+` + release.MockStageServiceAccount + `.
 It fails if a staged file was written, or a staged image uploaded, outside
 of the run of the stage build. A bundle that exists already, verifies as the
 signer's and holds the same statement is kept, so that running it again for

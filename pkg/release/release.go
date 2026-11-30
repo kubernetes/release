@@ -110,8 +110,9 @@ const (
 	// Staging registry root URL.
 	GCRIOPathStaging = "gcr.io/k8s-staging-kubernetes"
 
-	// Mock staging registry root URL.
-	GCRIOPathMock = GCRIOPathStaging + "/mock"
+	// Mock staging registry root URL, a repository of its own, so that mock
+	// stages, which may build forks, can't write the production images.
+	GCRIOPathMock = "us-central1-docker.pkg.dev/k8s-staging-images/kubernetes-mock"
 
 	// BuildDir is the default build output directory.
 	BuildDir = "_output"
