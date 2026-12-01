@@ -973,8 +973,19 @@ func resolvedDependencies(build *cloudbuild.Build) []*intoto.ResourceDescriptor 
 	// Kubernetes, from the Cloud Build source if that is the Kubernetes
 	// repository, which records the commit, or else from the repository and
 	// ref the stage checked out. A trigger's source is the repository of its
-	// config, which is not Kubernetes.
-	if org, repo := subs["_K8S_ORG"], subs["_K8S_REPO"]; org != "" && repo != "" {
+	// config, which is not Kubernetes. Without _K8S_ORG and _K8S_REPO, krel
+	// stage checks out kubernetes/kubernetes. It always comes first, where
+	// the verification of the provenance takes the source from.
+	{
+		org, repo := subs["_K8S_ORG"], subs["_K8S_REPO"]
+		if org == "" {
+			org = DefaultK8sOrg
+		}
+
+		if repo == "" {
+			repo = DefaultK8sRepo
+		}
+
 		url := fmt.Sprintf("https://github.com/%s/%s", org, repo)
 
 		if src := build.SourceProvenance; src != nil && src.ResolvedGitSource != nil &&

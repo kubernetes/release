@@ -50,13 +50,18 @@ Build (GCB) job, which does:
 
 3. Prepare Workspace: Verifies that the working directory is in the desired
    state. This means that the staged sources will be downloaded from the bucket
-   which should contain a copy of the repository.
+   which should contain a copy of the repository. After that, krel release
+   verifies the staged artifacts against the provenance of the stage and,
+   for SLSA build level 3, of the signing build, which it waits up to 30
+   minutes for after a stage from a stage trigger, see
+   docs/krel/buildtypes/v2.
 
 4. Push Artifacts: Signs the provenance of the release in place as the
    Google service account set with --signing-account, which defaults to
    GOOGLE_SERVICE_ACCOUNT_NAME, and pushes the generated artifacts to the
-   release bucket and Google Container Registry. Jobs submitted to Google
-   Cloud Build sign as the account of the release job instead.
+   release bucket and Google Container Registry, with the final provenance of
+   the signing build as provenance-v2.json if it verified. Jobs submitted to
+   Google Cloud Build sign as the account of the release job instead.
 
 5. Push Git Objects: Pushes the new tags and branches to the repository remote
    on GitHub.

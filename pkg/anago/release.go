@@ -17,6 +17,7 @@ limitations under the License.
 package anago
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -490,6 +491,22 @@ func (d *DefaultRelease) PushArtifacts() error {
 		); err != nil {
 			return fmt.Errorf("copying provenance data to release bucket: %w", err)
 		}
+
+		// The final provenance of the signing build of SLSA build level 3,
+		// signed already, if CheckProvenance verified one.
+		v2 := release.SigningBuildFinalProvenancePath(version)
+		if _, err := os.Stat(v2); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return fmt.Errorf("checking the provenance of the signing build for %s: %w", version, err)
+		}
+
+		if err := d.impl.CopyToRemote(
+			objStore, v2,
+			gcsReleaseRootPath+fmt.Sprintf("/%s/%s", version, release.ReleaseSigningBuildProvenanceFilename),
+		); err != nil {
+			return fmt.Errorf("copying the provenance of the signing build to the release bucket: %w", err)
+		}
 	}
 
 	logrus.Info("Publishing updated release notes index")
@@ -650,14 +667,29 @@ func (d *DefaultRelease) UpdateGitHubPage() error {
 }
 
 // CheckProvenance verifies the artifacts staged in the release bucket
-// by verifying the provenance metadata generated during the stage run. A
-// failure fails official releases (--nomock). Mock releases only warn when
+// by verifying the provenance metadata generated during the stage run, and
+// the provenance of the signing build of SLSA build level 3 if there is one.
+// A failure fails official releases (--nomock). Mock releases only warn when
 // the stage provenance is unsigned, like the one of a local stage, or when
 // they run from a fork, which older stage runs didn't record as their
-// source. A signed stage provenance that doesn't verify fails them too.
+// source. A signed stage provenance that doesn't verify fails them too, and
+// so does a provenance of the signing build that doesn't verify.
 func (d *DefaultRelease) CheckProvenance() error {
+	// PushArtifacts publishes the final provenance of the signing build it
+	// finds, so none of an earlier run may stay, also when a mock release
+	// goes on without checking the provenance.
+	for _, version := range d.state.versions.Ordered() {
+		if err := os.Remove(release.SigningBuildFinalProvenancePath(version)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("removing an earlier provenance of the signing build: %w", err)
+		}
+	}
+
 	err := d.impl.CheckStageProvenance(d.options.Bucket(), d.options.BuildVersion, d.state.versions)
 	if err == nil || d.options.NoMock {
+		return err
+	}
+
+	if signingBuildErr := new(release.SigningBuildProvenanceError); errors.As(err, &signingBuildErr) {
 		return err
 	}
 
@@ -732,6 +764,19 @@ func (d *defaultReleaseImpl) CheckStageProvenance(bucket, buildVersion string, v
 	// Write the final, end-user attestations
 	if err := checker.GenerateFinalAttestation(buildVersion, versions); err != nil {
 		return fmt.Errorf("generating final SLSA attestations: %w", err)
+	}
+
+	// The provenance of the signing build of SLSA build level 3, next to the
+	// one of level 1, which stays required. During the transition, a release
+	// goes on without it, but not with one that doesn't verify.
+	if err := checker.CheckSigningBuildProvenance(context.Background(), buildVersion, versions); err != nil {
+		if errors.Is(err, release.ErrNoSigningBuildProvenance) {
+			logrus.Warnf("Releasing without the provenance of SLSA build level 3: %v", err)
+
+			return nil
+		}
+
+		return fmt.Errorf("checking the provenance of the signing build: %w", err)
 	}
 
 	return nil

@@ -70,6 +70,10 @@ type ProvenanceChecker struct {
 	// stage is the verified statement of the stage provenance, which the
 	// final attestations take their predicate from.
 	stage *intoto.Statement
+
+	// signingBuild replaces the remote calls of CheckSigningBuildProvenance
+	// in tests.
+	signingBuild *signingBuildDeps
 }
 
 // NewProvenanceChecker returns a new ProvenanceChecker instance.

@@ -37,12 +37,13 @@ record:
 
 ### Resolved dependencies
 
-- Kubernetes at `_K8S_ORG` and `_K8S_REPO`: with the commit Cloud Build
-  checked out when that repository is the source of the stage build, and
-  otherwise at the `_K8S_REF` the stage checked out itself, with the commit
-  only when `_K8S_REF` is one. Stages that clone Kubernetes in a step, as
-  `gcb/stage` does today, record the ref, usually `HEAD`, and the commit
-  only through `_BUILDVERSION`.
+- Kubernetes, always first, at `_K8S_ORG` and `_K8S_REPO`, or
+  kubernetes/kubernetes like `krel stage` without them: with the commit
+  Cloud Build checked out when that repository is the source of the stage
+  build, and otherwise at the `_K8S_REF` the stage checked out itself, with
+  the commit only when `_K8S_REF` is one. Stages that clone Kubernetes in a
+  step, as `gcb/stage` does today, record the ref, usually `HEAD`, and the
+  commit only through `_BUILDVERSION`.
 - kubernetes/release at the `_TOOL_ORG`, `_TOOL_REPO` and `_TOOL_REF` the
   stage ran krel from, with the commit when `_TOOL_REF` is one.
 - The image of each step, by the SHA-256 digest Cloud Build resolved, once
@@ -97,6 +98,26 @@ older files there.
 Running the signing build again for the same stage build keeps a bundle that
 verifies as the signer's and holds the same statement, and signs it again
 otherwise.
+
+## Release
+
+`krel release` verifies the provenance of the signing build next to the one
+of the stage. After a successful stage from a stage trigger, it waits up to
+30 minutes for `provenance-v2.json` and the `final-provenance-v2.json` of
+each version; after any other stage, it expects none.
+
+They have to be signed as the signer of the bucket, by the builder above,
+from the source of the release, with one predicate. `provenance-v2.json` has
+to be about the same stage build as `provenance.json` and cover its files,
+which get checked against it. Each `<version>/final-provenance-v2.json` has
+to be about exactly the files the release SBOM of the version lists, with
+the SHA-256 digests of the staged files.
+
+`krel release` publishes the final provenance unchanged as
+`provenance-v2.json` in the release directory of the version, next to
+`provenance.json`. During the transition from level 1, a release without the
+provenance of the signing build goes on, and one with a provenance that
+doesn't verify fails, mock releases too.
 
 ## Example
 
