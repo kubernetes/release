@@ -290,24 +290,15 @@ func (d *defaultStageImpl) GenerateChangelog(options *changelog.Options) error {
 // if it exists.
 func (d *defaultStageImpl) ClearStageDirectory(bucket, buildVersion string) error {
 	// The build version names the directory that gets removed recursively,
-	// so it must neither be empty nor contain a path separator or a gsutil
-	// wildcard.
-	if buildVersion == "" || strings.ContainsAny(buildVersion, "/*?[") {
+	// so it must neither be empty, "." or "..", nor contain a path separator
+	// or a gsutil wildcard.
+	if buildVersion == "" || buildVersion == "." || buildVersion == ".." ||
+		strings.ContainsAny(buildVersion, "/*?[") {
 		return fmt.Errorf("refusing to clear the stage directory of build version %q", buildVersion)
 	}
 
 	gcs := object.NewGCS()
-
-	path, err := gcs.NormalizePath(bucket, release.StagePath, buildVersion)
-	if err != nil {
-		return fmt.Errorf("normalizing the stage directory of %s: %w", buildVersion, err)
-	}
-
-	// Normalizing cleans the path, so that "." or ".." would name the stage
-	// directory or the whole bucket.
-	if want := object.GcsPrefix + strings.TrimPrefix(bucket, object.GcsPrefix) + "/" + release.StagePath + "/" + buildVersion; path != want {
-		return fmt.Errorf("refusing to clear %s, which is not the stage directory of build version %q", path, buildVersion)
-	}
+	path := object.GcsPrefix + strings.TrimPrefix(bucket, object.GcsPrefix) + "/" + release.StagePath + "/" + buildVersion
 
 	exists, err := gcs.PathExists(path)
 	if err != nil {
