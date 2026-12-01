@@ -19,6 +19,8 @@ package anago_test
 
 import (
 	"fmt"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -299,6 +301,94 @@ func TestPushArtifactsSignsProvenanceFirst(t *testing.T) {
 	require.Zero(t, mock.CopyStagedFromGCSCallCount())
 	require.Zero(t, mock.PublishVersionCallCount())
 	require.Zero(t, mock.CopyToRemoteCallCount())
+}
+
+func TestPushArtifactsPublishesSigningBuildProvenance(t *testing.T) { //nolint:paralleltest // sets TMPDIR
+	t.Setenv("TMPDIR", t.TempDir())
+
+	sut := anago.NewDefaultRelease(anago.DefaultReleaseOptions())
+	sut.SetState(
+		generateTestingReleaseState(&testStateParameters{versionsTag: &testVersionTag}),
+	)
+
+	destinations := func(mock *anagofakes.FakeReleaseImpl) []string {
+		res := make([]string, 0, mock.CopyToRemoteCallCount())
+
+		for i := range mock.CopyToRemoteCallCount() {
+			_, _, to := mock.CopyToRemoteArgsForCall(i)
+			res = append(res, to)
+		}
+
+		return res
+	}
+
+	// Without a verified provenance of the signing build, only the one of
+	// level 1 gets published
+	mock := &anagofakes.FakeReleaseImpl{}
+	mock.NormalizePathReturns("gs://bucket/release", nil)
+	sut.SetImpl(mock)
+	require.NoError(t, sut.PushArtifacts())
+	require.Contains(t, destinations(mock), "gs://bucket/release/"+testVersionTag+"/provenance.json")
+	require.NotContains(t, destinations(mock), "gs://bucket/release/"+testVersionTag+"/provenance-v2.json")
+
+	// With one, it gets published next to it
+	require.NoError(t, os.WriteFile(release.SigningBuildFinalProvenancePath(testVersionTag), []byte("{}"), 0o600))
+
+	mock = &anagofakes.FakeReleaseImpl{}
+	mock.NormalizePathReturns("gs://bucket/release", nil)
+	sut.SetImpl(mock)
+	require.NoError(t, sut.PushArtifacts())
+	require.Contains(t, destinations(mock), "gs://bucket/release/"+testVersionTag+"/provenance.json")
+	require.Contains(t, destinations(mock), "gs://bucket/release/"+testVersionTag+"/provenance-v2.json")
+
+	for i := range mock.CopyToRemoteCallCount() {
+		_, from, to := mock.CopyToRemoteArgsForCall(i)
+		if strings.HasSuffix(to, "/provenance-v2.json") {
+			require.Equal(t, release.SigningBuildFinalProvenancePath(testVersionTag), from)
+		}
+	}
+}
+
+func TestCheckProvenanceRemovesStaleSigningBuildProvenance(t *testing.T) { //nolint:paralleltest // sets TMPDIR
+	t.Setenv("TMPDIR", t.TempDir())
+
+	stale := release.SigningBuildFinalProvenancePath(testVersionTag)
+	require.NoError(t, os.WriteFile(stale, []byte("{}"), 0o600))
+
+	// Also when a mock release goes on without checking the provenance
+	t.Setenv("K8S_ORG", "someone")
+
+	sut := anago.NewDefaultRelease(anago.DefaultReleaseOptions())
+	sut.SetState(
+		generateTestingReleaseState(&testStateParameters{versionsTag: &testVersionTag}),
+	)
+
+	mock := &anagofakes.FakeReleaseImpl{}
+	mock.CheckStageProvenanceReturns(err)
+	sut.SetImpl(mock)
+
+	require.NoError(t, sut.CheckProvenance())
+	require.NoFileExists(t, stale)
+}
+
+func TestCheckProvenanceMockFailsOnSigningBuildProvenance(t *testing.T) {
+	// Mock releases from forks go on when the stage provenance doesn't
+	// verify, but not when the provenance of the signing build doesn't,
+	// even if it's not a sigstore bundle.
+	t.Setenv("K8S_ORG", "someone")
+
+	sut := anago.NewDefaultRelease(anago.DefaultReleaseOptions())
+	sut.SetState(
+		generateTestingReleaseState(&testStateParameters{versionsTag: &testVersionTag}),
+	)
+
+	mock := &anagofakes.FakeReleaseImpl{}
+	mock.CheckStageProvenanceReturns(
+		fmt.Errorf("checking: %w", &release.SigningBuildProvenanceError{Err: release.ErrStageProvenanceUnsigned}),
+	)
+	sut.SetImpl(mock)
+
+	require.Error(t, sut.CheckProvenance())
 }
 
 func TestPrepareWorkspaceRelease(t *testing.T) {
