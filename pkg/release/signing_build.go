@@ -1197,7 +1197,7 @@ func (*defaultSigningBuildImpl) ReadObject(gcsPath string) ([]byte, error) {
 }
 
 func (*defaultSigningBuildImpl) VerifyProvenance(data []byte, signer, builder string) ([]byte, error) {
-	return verifyProvenanceBundle(data, nil, "sigstore::https://accounts.google.com::"+signer, builder, "")
+	return verifyProvenanceBundle(data, nil, []string{"sigstore::https://accounts.google.com::" + signer}, builder, "")
 }
 
 // Sign signs the statements in the files as the signer, by impersonating
