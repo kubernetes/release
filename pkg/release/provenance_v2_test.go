@@ -235,6 +235,25 @@ func TestVerifySigningBuildProvenanceMock(t *testing.T) {
 	require.ErrorContains(t, err, "verified signer does not match")
 }
 
+func TestVerifySigningBuildProvenanceCustomRef(t *testing.T) {
+	t.Parallel()
+
+	// A custom _K8S_REF keeps its ref, and its commit isn't the one the
+	// first step recorded, so it isn't checked against the build version.
+	f := newSigningBuildFixture(t)
+	definition := f.predicate.GetFields()["buildDefinition"].GetStructValue().GetFields()
+	definition["externalParameters"].GetStructValue().GetFields()["steps"].GetListValue().
+		GetValues()[0].GetStructValue().GetFields()["id"] = structpb.NewStringValue(StageCommitStepID)
+	dep := definition["resolvedDependencies"].GetListValue().GetValues()[0].GetStructValue().GetFields()
+	dep["uri"] = structpb.NewStringValue("git+https://github.com/kubernetes/kubernetes@" + strings.Repeat("b", 40))
+	dep["digest"].GetStructValue().GetFields()["gitCommit"] = structpb.NewStringValue(strings.Repeat("b", 40))
+
+	f.write(t)
+
+	_, err := f.verify(t, SigningBuildSignerFor(ProductionBucket))
+	require.NoError(t, err)
+}
+
 func TestVerifySigningBuildProvenanceFails(t *testing.T) {
 	t.Parallel()
 
@@ -264,6 +283,17 @@ func TestVerifySigningBuildProvenanceFails(t *testing.T) {
 				delete(f.level1.GetPredicate().GetFields(), "runDetails")
 			},
 			err: "is about stage build",
+		},
+		"kubernetes commit step at another commit than the build version": {
+			change: func(f *signingBuildFixture) {
+				definition := f.predicate.GetFields()["buildDefinition"].GetStructValue().GetFields()
+				definition["externalParameters"].GetStructValue().GetFields()["steps"].GetListValue().
+					GetValues()[0].GetStructValue().GetFields()["id"] = structpb.NewStringValue(StageCommitStepID)
+				definition["resolvedDependencies"].GetListValue().
+					GetValues()[0].GetStructValue().GetFields()["digest"].GetStructValue().
+					GetFields()["gitCommit"] = structpb.NewStringValue(strings.Repeat("b", 40))
+			},
+			err: "not the commit of",
 		},
 		"another stage build": {
 			change: func(f *signingBuildFixture) {
@@ -371,7 +401,7 @@ func TestResolvedDependenciesDefaultKubernetes(t *testing.T) {
 	delete(build.Substitutions, "_K8S_ORG")
 	delete(build.Substitutions, "_K8S_REPO")
 
-	deps := resolvedDependencies(build)
+	deps := resolvedDependencies(build, "")
 	require.Equal(t, "git+https://github.com/kubernetes/kubernetes@HEAD", deps[0].GetUri())
 }
 

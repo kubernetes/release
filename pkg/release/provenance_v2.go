@@ -268,7 +268,7 @@ func signedBySigningBuild(build *cloudbuild.Build, bucket string) bool {
 		account = StageServiceAccount
 	}
 
-	return build.Status == "SUCCESS" && build.BuildTriggerId != "" &&
+	return build.Status == buildStatusSuccess && build.BuildTriggerId != "" &&
 		serviceAccountEmail(build.ServiceAccount) == account &&
 		slices.Contains(build.Tags, stageBuildTag)
 }
@@ -289,6 +289,32 @@ func signingBuildComplete(deps *signingBuildDeps, remotes []string) bool {
 	}
 
 	return true
+}
+
+// stepKubernetesCommit returns the commit of the first resolved dependency
+// of a provenance statement of the signing build, which is Kubernetes, if the
+// first step of the stage is StageCommitStepID, which recorded it.
+func stepKubernetesCommit(statement *intoto.Statement) string {
+	definition := statement.GetPredicate().GetFields()["buildDefinition"].GetStructValue().GetFields()
+
+	steps := definition["externalParameters"].GetStructValue().GetFields()["steps"].GetListValue().GetValues()
+	if len(steps) == 0 || steps[0].GetStructValue().GetFields()["id"].GetStringValue() != StageCommitStepID {
+		return ""
+	}
+
+	deps := definition["resolvedDependencies"].GetListValue().GetValues()
+	if len(deps) == 0 {
+		return ""
+	}
+
+	// A custom _K8S_REF keeps its ref in the URI, and its commit isn't the
+	// one the step recorded.
+	if strings.Contains(deps[0].GetStructValue().GetFields()["uri"].GetStringValue(), "@") {
+		return ""
+	}
+
+	return deps[0].GetStructValue().GetFields()["digest"].GetStructValue().
+		GetFields()[gitCommitDigest].GetStringValue()
 }
 
 // stageInvocationID returns the invocation ID of a provenance statement of
@@ -322,6 +348,14 @@ func verifySigningBuildProvenance(
 	stage, _, err := readSigningBuildProvenance(filepath.Join(stageDir, SigningBuildProvenanceFilename), signer, verify)
 	if err != nil {
 		return nil, fmt.Errorf("verifying %s: %w", SigningBuildProvenanceFilename, err)
+	}
+
+	// The commit of Kubernetes the first step of the stage recorded has to
+	// be the one of the build version.
+	if commit := stepKubernetesCommit(stage); commit != "" && !commitOfBuildVersion(commit, buildVersion) {
+		return nil, fmt.Errorf(
+			"%s records Kubernetes at %s, not the commit of %s", SigningBuildProvenanceFilename, commit, buildVersion,
+		)
 	}
 
 	if id := stageInvocationID(level1); id == "" || stageInvocationID(stage) != id {
