@@ -102,7 +102,7 @@ RUN targetArch=$(echo $TARGETPLATFORM | cut -f2 -d '/') \
   fi
 
 RUN targetArch=$(echo $TARGETPLATFORM | cut -f2 -d '/') \
-  && if [ ${targetArch} = "ppc64le" ] || [ ${targetArch} = "s390x" ]; then \
+  && if [ ${targetArch} = "ppc64le" ] || [ ${targetArch} = "s390x" ] || [ ${targetArch} = "riscv64" ]; then \
   apt-get update \
   && apt-get install -y build-essential; \
   fi
