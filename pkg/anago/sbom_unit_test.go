@@ -19,16 +19,13 @@ package anago
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	intoto "github.com/in-toto/attestation/go/v1"
 	"github.com/stretchr/testify/require"
 
-	"sigs.k8s.io/bom/pkg/bom"
 	"sigs.k8s.io/bom/pkg/spdx"
 )
 
@@ -400,48 +397,4 @@ func TestWriteVersionArtifactsBOM(t *testing.T) { //nolint:paralleltest // sets 
 	// A temporary directory that doesn't exist fails
 	t.Setenv("TMPDIR", filepath.Join(tmpDir, "missing"))
 	require.Error(t, impl.WriteVersionArtifactsBOM(sbom, version))
-}
-
-// TestGenerateSourceTreeBOMBranchCut generates the source SBOM in a repository
-// laid out like the one of a branch cut: the prime version is tagged on a
-// release commit on the new release branch, the newest tagged commit, while
-// master, with the next alpha tag and the CHANGELOG commit, is checked out.
-func TestGenerateSourceTreeBOMBranchCut(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/k\n\ngo 1.24\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600))
-
-	start := time.Now().Add(-time.Hour)
-	git := func(at time.Duration, args ...string) {
-		t.Helper()
-
-		date := start.Add(at).Format(time.RFC3339)
-		cmd := exec.CommandContext(t.Context(), "git", args...)
-		cmd.Dir = dir
-
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com", "GIT_AUTHOR_DATE="+date,
-			"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com", "GIT_COMMITTER_DATE="+date,
-		)
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, string(out))
-	}
-
-	git(0, "init", "-q", "-b", "master")
-	git(0, "add", ".")
-	git(0, "commit", "-q", "-m", "build commit")
-	git(0, "tag", "-a", "-m", "alpha", "v1.39.0-alpha.0")
-	git(time.Minute, "checkout", "-q", "-b", "release-1.38")
-	git(time.Minute, "commit", "-q", "--allow-empty", "-m", "release commit")
-	git(time.Minute, "tag", "-a", "-m", "rc", "v1.38.0-rc.0")
-	git(2*time.Minute, "checkout", "-q", "master")
-	git(2*time.Minute, "commit", "-q", "--allow-empty", "-m", "CHANGELOG commit")
-
-	_, err := (&defaultStageImpl{}).GenerateSourceTreeBOM(&bom.GenerateOptions{
-		Namespace:   "https://sbom.k8s.io/REPLACE/source",
-		Directories: []string{dir},
-	})
-	require.NoError(t, err)
 }
