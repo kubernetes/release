@@ -18,21 +18,29 @@ package anago
 
 import (
 	"context"
+	"crypto/sha256"
+	"debug/buildinfo"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/blang/semver/v4"
 	gogit "github.com/go-git/go-git/v5"
+	registryname "github.com/google/go-containerregistry/pkg/name"
 	slsa "github.com/in-toto/attestation/go/predicates/provenance/v1"
 	intoto "github.com/in-toto/attestation/go/v1"
+	openvex "github.com/openvex/go-vex/pkg/vex"
 	"github.com/package-url/packageurl-go"
 	protosbom "github.com/protobom/protobom/pkg/sbom"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -52,6 +60,7 @@ import (
 	"k8s.io/release/pkg/gcp/auth"
 	"k8s.io/release/pkg/gcp/gcb"
 	"k8s.io/release/pkg/release"
+	"k8s.io/release/pkg/vex"
 )
 
 // stageClient is a client for staging releases.
@@ -110,6 +119,12 @@ type stageClient interface {
 	// source code and the release artifacts.
 	GenerateBillOfMaterials() error
 
+	// ScanVulnerabilities scans the source code of the built binaries with
+	// govulncheck and keeps the results to assemble the VEX documents of the
+	// staged artifacts. Findings go into VEX; scan failures suppress VEX
+	// without blocking the release.
+	ScanVulnerabilities() error
+
 	// StageArtifacts copies the build artifacts to a Google Cloud Bucket.
 	StageArtifacts() error
 }
@@ -119,6 +134,10 @@ type DefaultStage struct {
 	impl    stageImpl
 	options *StageOptions
 	state   *StageState
+
+	// vexScans holds the govulncheck output by built binary path until the pushed image digests
+	// are available to assemble product-specific VEX documents.
+	vexScans map[string][]byte
 }
 
 // NewDefaultStage creates a new defaultStage instance.
@@ -140,6 +159,16 @@ func (d *DefaultStage) SetState(state *StageState) {
 // State returns the internal state.
 func (d *DefaultStage) State() *StageState {
 	return d.state
+}
+
+// SetVEXScans supplies vulnerability scans for testing the staging step.
+func (d *DefaultStage) SetVEXScans(scans map[string][]byte) {
+	d.vexScans = scans
+}
+
+// GetVEXScans returns the vulnerability scans kept for staging.
+func (d *DefaultStage) GetVEXScans() map[string][]byte {
+	return d.vexScans
 }
 
 // defaultStageImpl is the default internal stage client implementation.
@@ -200,6 +229,9 @@ type stageImpl interface {
 	GetImageSubjects(registry, version, buildDir string) ([]*intoto.ResourceDescriptor, error)
 	GetProvenanceSubjects(*StageOptions, string) ([]*intoto.ResourceDescriptor, error)
 	GetOutputDirSubjects(*StageOptions, string, string) ([]*intoto.ResourceDescriptor, error)
+	ScanVulnerabilities(binaries []struct{ Path, Platform, Arch string }) (map[string][]byte, error)
+	AddVEXDocuments(scans map[string][]byte, version, stageDir string) error
+	AddImageVEXDocuments(scans map[string][]byte, imageSubjects []*intoto.ResourceDescriptor, version, imagesDir string) error
 }
 
 func (d *defaultStageImpl) Submit(options *gcb.Options) error {
@@ -353,6 +385,234 @@ func (d *defaultStageImpl) GetImageSubjects(
 	return release.NewImages().Subjects(registry, version, buildDir)
 }
 
+// ScanVulnerabilities runs govulncheck on the source code of each binary and
+// returns its OpenVEX output by binary path. Unsupported binaries and clean
+// scans have no VEX documents. If any scan fails, no VEX is returned, but the
+// failure does not fail the stage.
+func (d *defaultStageImpl) ScanVulnerabilities(binaries []struct{ Path, Platform, Arch string }) (map[string][]byte, error) {
+	return scanBinaries(gitRoot, binaries, vex.NewScanner(), buildinfo.ReadFile)
+}
+
+func scanBinaries(
+	sourceDir string, binaries []struct{ Path, Platform, Arch string }, scanner *vex.Scanner,
+	readBuildInfo func(string) (*buildinfo.BuildInfo, error),
+) (map[string][]byte, error) {
+	// Binaries built from the same entry point for the same platform share a scan.
+	type target struct {
+		importPath string
+		platform   vex.Platform
+	}
+
+	scannable := map[target][]string{}
+
+	for _, binary := range binaries {
+		info, err := readBuildInfo(binary.Path)
+		if err != nil {
+			return nil, fmt.Errorf("reading build settings of %s: %w", binary.Path, err)
+		}
+
+		if info.Path == "" {
+			logrus.Infof("Skipping VEX for %s, no package path in build info", binary.Path)
+
+			continue
+		}
+
+		platform, err := binaryPlatform(info, binary.Platform, binary.Arch)
+		if err != nil {
+			return nil, fmt.Errorf("reading build settings of %s: %w", binary.Path, err)
+		}
+
+		key := target{importPath: info.Path, platform: platform}
+		scannable[key] = append(scannable[key], binary.Path)
+	}
+
+	scans := map[string][]byte{}
+
+	var mu sync.Mutex
+
+	g, ctx := errgroup.WithContext(context.Background())
+	g.SetLimit(maxConcurrentScans)
+
+	for key, paths := range scannable {
+		g.Go(func() error {
+			platform := key.platform
+
+			scan, err := scanner.RunScan(ctx, sourceDir, key.importPath, platform)
+			if err != nil {
+				return fmt.Errorf("scanning %s for %s/%s (CGO enabled: %t): %w",
+					key.importPath, platform.GOOS, platform.GOARCH, platform.CGOEnabled, err)
+			}
+			// A clean scan contains no assertions about any product. Publishing
+			// one document per product would give all of them the same ID.
+			doc, err := openvex.Parse(scan)
+			if err != nil {
+				return err
+			}
+
+			if len(doc.Statements) == 0 {
+				logrus.Infof("No vulnerability statements for %s on %s/%s, skipping VEX",
+					key.importPath, platform.GOOS, platform.GOARCH)
+
+				return nil
+			}
+
+			mu.Lock()
+			for _, path := range paths {
+				scans[path] = scan
+			}
+			mu.Unlock()
+
+			return nil
+		})
+	}
+
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
+	return scans, nil
+}
+
+// The tarball layout provides the shipped platforms (kubernetes/build/lib/release.sh).
+// Read CGO_ENABLED from the artifacts: kubernetes/hack/lib/golang.sh selects it
+// per target, with overrides, and different release branches can use different values.
+func binaryPlatform(info *buildinfo.BuildInfo, goos, arch string) (vex.Platform, error) {
+	settings := map[string]string{}
+	for _, setting := range info.Settings {
+		settings[setting.Key] = setting.Value
+	}
+
+	if settings["GOOS"] != goos || settings["GOARCH"] != arch {
+		return vex.Platform{}, fmt.Errorf("built for %s/%s, expected %s/%s",
+			settings["GOOS"], settings["GOARCH"], goos, arch)
+	}
+
+	cgo := settings["CGO_ENABLED"]
+	if cgo != "0" && cgo != "1" {
+		return vex.Platform{}, fmt.Errorf("invalid CGO_ENABLED build setting %q", cgo)
+	}
+
+	return vex.Platform{GOOS: goos, GOARCH: arch, CGOEnabled: cgo == "1"}, nil
+}
+
+// AddVEXDocuments assembles the VEX documents of the built binaries of the
+// version from the vulnerability scans, and writes them next to the other
+// artifacts. Binaries without a scan, and documents that fail to assemble,
+// are skipped with a warning.
+func (d *defaultStageImpl) AddVEXDocuments(
+	scans map[string][]byte, version, stageDir string,
+) error {
+	binaries, err := d.ListBinaries(version)
+	if err != nil {
+		return fmt.Errorf("listing the built binaries of %s: %w", version, err)
+	}
+
+	docs := map[string][]byte{}
+
+	var errs []error
+
+	for _, binary := range binaries {
+		if _, ok := scans[binary.Path]; !ok {
+			continue
+		}
+
+		doc, fileName, err := binaryVEXDocument(scans, binary)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("assembling VEX for %s: %w", binary.Path, err))
+
+			continue
+		}
+
+		docs[fileName] = doc
+	}
+
+	if len(docs) == 0 {
+		logrus.Warnf("No VEX documents of binaries to stage for %s", version)
+
+		return errors.Join(errs...)
+	}
+
+	if err := writeVEXDocuments(docs, stageDir); err != nil {
+		errs = append(errs, err)
+	}
+
+	return errors.Join(errs...)
+}
+
+// AddImageVEXDocuments assembles the VEX documents of the pushed container
+// images of the version from the vulnerability scans of the binaries they
+// are built from, and writes them at the root of release-images. Images
+// without a scan, and documents that fail to assemble, are skipped with a
+// warning.
+func (d *defaultStageImpl) AddImageVEXDocuments(
+	scans map[string][]byte, imageSubjects []*intoto.ResourceDescriptor,
+	version, imagesDir string,
+) error {
+	binaries, err := d.ListBinaries(version)
+	if err != nil {
+		return fmt.Errorf("listing the built binaries of %s: %w", version, err)
+	}
+
+	byPlatform := map[[2]string][]byte{}
+
+	for _, binary := range binaries {
+		if binary.Platform == "linux" {
+			byPlatform[[2]string{binarySourceName(binary), binary.Arch}] = scans[binary.Path]
+		}
+	}
+
+	bySubject := imageSourceScans(byPlatform, imageSubjects)
+	docs := map[string][]byte{}
+
+	var errs []error
+
+	// Each arch-specific image is a subject twice: in its own repository,
+	// and in the repository of its manifest list, where clients pulling
+	// the manifest list resolve it. Only the first subject of a repository
+	// gets a VEX document, which is the manifest list for the repositories
+	// of the manifest lists.
+	subjects := map[string]struct{}{}
+
+	for _, subject := range imageSubjects {
+		if _, ok := subjects[subject.GetName()]; ok {
+			continue
+		}
+
+		subjects[subject.GetName()] = struct{}{}
+
+		memberScans := bySubject[subject.GetName()]
+		if !slices.ContainsFunc(memberScans, func(scan []byte) bool { return len(scan) > 0 }) {
+			continue
+		}
+
+		// An index has no architecture suffix, even if it has only one member.
+		_, arch := imageBinaryName(filepath.Base(subject.GetName()))
+
+		doc, fileName, err := imageVEXDocument(memberScans, subject, arch == "")
+		if err != nil {
+			errs = append(errs, fmt.Errorf("assembling VEX for %s: %w", subject.GetName(), err))
+
+			continue
+		}
+
+		if len(doc) > 0 {
+			docs[fileName] = doc
+		}
+	}
+
+	if len(docs) == 0 {
+		logrus.Warnf("No VEX documents of container images to stage for %s", version)
+
+		return errors.Join(errs...)
+	}
+
+	if err := writeVEXDocuments(docs, imagesDir); err != nil {
+		errs = append(errs, err)
+	}
+
+	return errors.Join(errs...)
+}
+
 func (d *DefaultStage) Submit(stream bool) error {
 	options := gcb.NewDefaultOptions()
 	options.Stream = stream
@@ -418,6 +678,7 @@ func (d *DefaultStage) InitLogFile() error {
 
 func (d *DefaultStage) InitState() {
 	d.state = &StageState{State: DefaultState()}
+	d.vexScans = nil
 }
 
 func (d *DefaultStage) ValidateOptions() error {
@@ -1259,6 +1520,48 @@ func (d *DefaultStage) GenerateBillOfMaterials() error {
 	return nil
 }
 
+// ScanVulnerabilities scans the source code of the built binaries with
+// govulncheck and keeps the results to assemble the VEX documents of the
+// staged artifacts. Failures only skip the VEX documents: they never fail
+// the stage.
+func (d *DefaultStage) ScanVulnerabilities() error {
+	var binaries []struct{ Path, Platform, Arch string }
+
+	d.vexScans = nil
+
+	for _, version := range d.state.versions.Ordered() {
+		list, err := d.impl.ListBinaries(version)
+		if err != nil {
+			logrus.Warnf("Unable to list binaries for VEX in %s: %v", version, err)
+
+			continue
+		}
+
+		binaries = append(binaries, list...)
+	}
+
+	if len(binaries) == 0 {
+		logrus.Warn("Skipping the VEX documents, no built binaries found")
+
+		return nil
+	}
+
+	scans, err := d.impl.ScanVulnerabilities(binaries)
+	if err != nil {
+		logrus.Warnf("Vulnerability scan failed; publishing no VEX documents: %v", err)
+
+		return nil
+	}
+
+	if len(scans) == 0 {
+		logrus.Warn("No VEX vulnerability statements to stage")
+	}
+
+	d.vexScans = scans
+
+	return nil
+}
+
 func (d *DefaultStage) StageArtifacts() error {
 	// Generate the intoto attestation, reloaded with the current run data
 	statement, err := d.impl.GenerateAttestation(d.state, d.options)
@@ -1359,11 +1662,27 @@ func (d *DefaultStage) StageArtifacts() error {
 		gcsPath := filepath.Join(
 			d.options.Bucket(), release.StagePath, d.options.BuildVersion, version,
 		)
+		stageDir := versionGCSStageDir(buildDir, version)
+		imagesDir := filepath.Join(buildDir, release.ImagesPath)
+
+		if len(d.vexScans) > 0 {
+			if err := d.impl.AddVEXDocuments(d.vexScans, version, stageDir); err != nil {
+				logrus.Warnf("Staging the VEX documents of %s: %v", version, err)
+			}
+
+			// Only gcs-stage is published to dl.k8s.io. Keep image VEX at the
+			// release-images root so ListBuildImages skips it.
+			if err := d.impl.AddImageVEXDocuments(
+				d.vexScans, imageSubjects, version, imagesDir,
+			); err != nil {
+				logrus.Warnf("Staging the image VEX documents of %s: %v", version, err)
+			}
+		}
 
 		// Push gcs-stage to GCS
 		if err := d.impl.PushReleaseArtifacts(
 			pushBuildOptions,
-			filepath.Join(buildDir, release.GCSStagePath, version),
+			stageDir,
 			filepath.Join(gcsPath, release.GCSStagePath, version),
 		); err != nil {
 			return fmt.Errorf("pushing release artifacts: %w", err)
@@ -1372,7 +1691,7 @@ func (d *DefaultStage) StageArtifacts() error {
 		// Push container release-images to GCS
 		if err := d.impl.PushReleaseArtifacts(
 			pushBuildOptions,
-			filepath.Join(buildDir, release.ImagesPath),
+			imagesDir,
 			filepath.Join(gcsPath, release.ImagesPath),
 		); err != nil {
 			return fmt.Errorf("pushing release artifacts: %w", err)
@@ -1663,4 +1982,229 @@ func (d *defaultStageImpl) pushStatement(
 	}
 
 	return nil
+}
+
+// versionGCSStageDir matches the source of the gcs-stage PushReleaseArtifacts call.
+func versionGCSStageDir(buildDir, version string) string {
+	return filepath.Join(buildDir, release.GCSStagePath, version)
+}
+
+// writeVEXDocuments adds VEX files to an existing local staging directory.
+func writeVEXDocuments(docs map[string][]byte, dir string) error {
+	if _, err := os.Stat(dir); err != nil {
+		return fmt.Errorf("checking VEX staging directory %s: %w", dir, err)
+	}
+
+	var errs []error
+
+	for fileName, doc := range docs {
+		if err := writeVEXDocument(dir, fileName, doc); err != nil {
+			logrus.Warnf("Unable to stage VEX document %s: %v", fileName, err)
+			errs = append(errs, fmt.Errorf("staging %s: %w", fileName, err))
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
+func writeVEXDocument(dir, fileName string, doc []byte) error {
+	return writeVEXDocumentWith(dir, fileName, doc, os.WriteFile)
+}
+
+func writeVEXDocumentWith(dir, fileName string, doc []byte, writeFile func(string, []byte, os.FileMode) error) (err error) {
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("resolving VEX staging directory: %w", err)
+	}
+
+	parent := filepath.Dir(dir)
+	if parent == dir {
+		return fmt.Errorf("VEX staging directory %s has no parent for temporary files", dir)
+	}
+
+	// Keep the temporary file outside the upload tree but on the same
+	// filesystem so the completed document can be published by rename.
+	f, err := os.CreateTemp(parent, ".vex-*")
+	if err != nil {
+		return fmt.Errorf("creating temporary VEX file: %w", err)
+	}
+
+	defer func() {
+		if err != nil {
+			if removeErr := os.Remove(f.Name()); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				err = errors.Join(err, fmt.Errorf("removing temporary VEX file: %w", removeErr))
+			}
+		}
+	}()
+
+	writeErr := writeFile(f.Name(), doc, 0o600)
+
+	closeErr := f.Close()
+	if writeErr != nil {
+		return fmt.Errorf("writing temporary VEX file: %w", errors.Join(writeErr, closeErr))
+	}
+
+	if closeErr != nil {
+		return fmt.Errorf("closing temporary VEX file: %w", closeErr)
+	}
+
+	if err := os.Rename(f.Name(), filepath.Join(dir, fileName)); err != nil {
+		return fmt.Errorf("publishing VEX file: %w", err)
+	}
+
+	return nil
+}
+
+// binaryVEXDocument assembles the VEX document of one built binary from the
+// vulnerability scans of its source, and returns it with its file name.
+func binaryVEXDocument(
+	scans map[string][]byte,
+	binary struct{ Path, Platform, Arch string },
+) (doc []byte, fileName string, err error) {
+	sourceName := binarySourceName(binary)
+
+	scan, ok := scans[binary.Path]
+	if !ok {
+		return nil, "", fmt.Errorf("no vulnerability scan of %s", sourceName)
+	}
+
+	digest, err := fileDigest(binary.Path)
+	if err != nil {
+		return nil, "", fmt.Errorf("hashing %s: %w", binary.Path, err)
+	}
+
+	product, err := vex.BinaryProduct(digest)
+	if err != nil {
+		return nil, "", fmt.Errorf("building the product of %s: %w", binary.Path, err)
+	}
+
+	doc, err = vex.PatchDocument(scan, product)
+	if err != nil {
+		return nil, "", fmt.Errorf("patching the document of %s: %w", binary.Path, err)
+	}
+
+	return doc, fmt.Sprintf("%s%s-%s-%s.json",
+		release.VEXFilenamePrefix, sourceName, binary.Platform, binary.Arch,
+	), nil
+}
+
+// binarySourceName returns the executable name without the Windows suffix for VEX assembly.
+func binarySourceName(binary struct{ Path, Platform, Arch string }) string {
+	binaryName := filepath.Base(binary.Path)
+	if binary.Platform == "windows" {
+		return strings.TrimSuffix(binaryName, ".exe")
+	}
+
+	return binaryName
+}
+
+// imageSourceScans matches each architecture-specific image to its Linux
+// binary, and each index to the scans of its member manifests. Subjects emits
+// a member under both its arch-specific repository and its index repository.
+func imageSourceScans(byPlatform map[[2]string][]byte, subjects []*intoto.ResourceDescriptor) map[string][][]byte {
+	seen := map[string]bool{}
+
+	type member struct{ repo, digest string }
+
+	members := map[member]bool{}
+
+	for _, subject := range subjects {
+		repo := subject.GetName()
+		if seen[repo] {
+			members[member{repo, subject.GetDigest()[intoto.AlgorithmSHA256.String()]}] = true
+		}
+
+		seen[repo] = true
+	}
+
+	result := map[string][][]byte{}
+
+	for _, subject := range subjects {
+		repo := subject.GetName()
+
+		name, arch := imageBinaryName(filepath.Base(repo))
+		if arch == "" {
+			continue
+		}
+
+		scan := byPlatform[[2]string{name, arch}]
+		result[repo] = [][]byte{scan}
+
+		index := strings.TrimSuffix(repo, "-"+arch)
+		if members[member{index, subject.GetDigest()[intoto.AlgorithmSHA256.String()]}] {
+			result[index] = append(result[index], scan)
+		}
+	}
+
+	return result
+}
+
+// imageVEXDocument assembles the VEX document of an image from its matching
+// scans (one per manifest), and returns it with its file name.
+func imageVEXDocument(
+	scans [][]byte, subject *intoto.ResourceDescriptor, isIndex bool,
+) (doc []byte, fileName string, err error) {
+	imageName := filepath.Base(subject.GetName())
+
+	if len(scans) == 0 {
+		return nil, "", fmt.Errorf("no vulnerability scan of %s", imageName)
+	}
+
+	// The digest of a subject is bare hex, the image reference needs its
+	// algorithm, too.
+	digest := subject.GetDigest()[intoto.AlgorithmSHA256.String()]
+
+	ref, err := registryname.NewDigest(subject.GetName()+"@sha256:"+digest, registryname.StrictValidation)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s is not an image: %w", subject.GetName(), err)
+	}
+
+	product, err := vex.ImageProduct(ref)
+	if err != nil {
+		return nil, "", fmt.Errorf("building the product of %s: %w", subject.GetName(), err)
+	}
+
+	if isIndex {
+		doc, err = vex.PatchIndexDocument(scans, product)
+	} else {
+		doc, err = vex.PatchDocument(scans[0], product)
+	}
+
+	if err != nil {
+		return nil, "", fmt.Errorf("patching the document of %s: %w", subject.GetName(), err)
+	}
+
+	return doc, fmt.Sprintf("%s%s.json", release.ImageVEXFilenamePrefix, imageName), nil
+}
+
+// imageArchitectures are the architecture suffixes of the repositories of
+// the arch-specific container images, which are named <image>-<arch>.
+var imageArchitectures = []string{"amd64", "arm", "arm64", "ppc64le", "s390x"}
+
+// imageBinaryName returns the name of the binary an image repository is
+// named after, stripping the architecture suffix of arch-specific images.
+func imageBinaryName(imageName string) (name, arch string) {
+	for _, arch := range imageArchitectures {
+		if binaryName, ok := strings.CutSuffix(imageName, "-"+arch); ok {
+			return binaryName, arch
+		}
+	}
+
+	return imageName, ""
+}
+
+// fileDigest returns the SHA-256 digest of the file at path, hex encoded.
+func fileDigest(path string) (string, error) {
+	f, err := os.Open(path) //nolint:gosec // the path is a release build artifact selected by the staging process
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+
+	hash := sha256.New()
+	if _, err := io.Copy(hash, f); err != nil {
+		return "", err
+	}
+
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
