@@ -52,9 +52,23 @@ import (
 )
 
 const (
+	// StagingSigner is the service account that signs the images and the
+	// provenance of a nomock stage run, see gcb/stage/cloudbuild.yaml, and
+	// the files of a nomock release.
+	StagingSigner = "krel-staging@k8s-releng-prod.iam.gserviceaccount.com"
+
+	// MockStagingSigner is the service account that signs them for mock
+	// stages and releases, which may build forks, so that nothing trusts
+	// them.
+	MockStagingSigner = "krel-staging-mock@k8s-releng-prod.iam.gserviceaccount.com"
+
 	// StageProvenanceSigner is the identity that signs the provenance of a
-	// stage run, see the attestation step of gcb/stage/cloudbuild.yaml.
-	StageProvenanceSigner = "sigstore::https://accounts.google.com::krel-staging@k8s-releng-prod.iam.gserviceaccount.com"
+	// nomock stage run, see the attestation step of gcb/stage/cloudbuild.yaml.
+	StageProvenanceSigner = "sigstore::https://accounts.google.com::" + StagingSigner
+
+	// MockStageProvenanceSigner is the identity that signs the provenance of
+	// a mock stage run.
+	MockStageProvenanceSigner = "sigstore::https://accounts.google.com::" + MockStagingSigner
 
 	// StageProvenanceBuilder is the builder ID of the provenance of a stage
 	// run.
@@ -165,6 +179,19 @@ type ProvenanceCheckerOptions struct {
 	ScratchDirectory string // Directory where StageDirectory will be created
 }
 
+// StageProvenanceSignersFor returns the identities that may sign the
+// provenance of the stage runs in bucket: StageProvenanceSigner for the
+// production bucket, and MockStageProvenanceSigner for every other one, or
+// StageProvenanceSigner, which signed the mock stages before. Nothing trusts
+// mock stages.
+func StageProvenanceSignersFor(bucket string) []string {
+	if strings.TrimPrefix(bucket, object.GcsPrefix) == ProductionBucket {
+		return []string{StageProvenanceSigner}
+	}
+
+	return []string{MockStageProvenanceSigner, StageProvenanceSigner}
+}
+
 type provenanceCheckerImplementation interface {
 	downloadStagedArtifacts(*ProvenanceCheckerOptions, *object.GCS, string) error
 	processAttestation(*ProvenanceCheckerOptions, string) (*intoto.Statement, error)
@@ -213,7 +240,7 @@ func (di *defaultProvenanceCheckerImpl) processAttestation(
 	}
 
 	// Only the statement that verified is used from here on.
-	data, err := di.verifyStageProvenance(bundleData, stageProvenanceSource())
+	data, err := di.verifyStageProvenance(bundleData, stageProvenanceSource(), StageProvenanceSignersFor(opts.StageBucket))
 	if err != nil {
 		return nil, fmt.Errorf("verifying staging provenance file: %w", err)
 	}
@@ -255,21 +282,24 @@ var ErrStageProvenanceUnsigned = errors.New("not a sigstore bundle, so it is not
 const stageVerificationTimeout = 5 * time.Minute
 
 // verifyStageProvenance verifies that the provenance of the stage run is a
-// sigstore bundle signed by StageProvenanceSigner, about a build of the
-// source repository by StageProvenanceBuilder, with the SLSA verifier, and
-// returns the in-toto statement it verified, the payload of its DSSE
-// envelope.
-func (di *defaultProvenanceCheckerImpl) verifyStageProvenance(data []byte, source string) ([]byte, error) {
-	return verifyProvenanceBundle(data, di.verifySignatures, StageProvenanceSigner, StageProvenanceBuilder, source)
+// sigstore bundle signed by one of the signers, sigstore identity specs,
+// about a build of the source repository by StageProvenanceBuilder, with the
+// SLSA verifier, and returns the in-toto statement it verified, the payload
+// of its DSSE envelope.
+func (di *defaultProvenanceCheckerImpl) verifyStageProvenance(
+	data []byte, source string, signers []string,
+) ([]byte, error) {
+	return verifyProvenanceBundle(data, di.verifySignatures, signers, StageProvenanceBuilder, source)
 }
 
 // verifyProvenanceBundle verifies that data is a sigstore bundle of an in-toto
-// statement signed by the signer, a sigstore identity spec, about a build by
-// the builder from the source repository, which is not checked when empty,
-// and returns the statement it verified. verify checks the signatures, and
-// verifies them against the sigstore public good instance when nil.
+// statement signed by one of the signers, sigstore identity specs, about a
+// build by the builder from the source repository, which is not checked when
+// empty, and returns the statement it verified. verify checks the
+// signatures, and verifies them against the sigstore public good instance
+// when nil.
 func verifyProvenanceBundle(
-	data []byte, verify func(plattestation.Envelope) error, signer, builder, source string,
+	data []byte, verify func(plattestation.Envelope) error, signers []string, builder, source string,
 ) ([]byte, error) {
 	if !attestation.IsSigstoreBundle(data) {
 		return nil, ErrStageProvenanceUnsigned
@@ -303,7 +333,7 @@ func verifyProvenanceBundle(
 		return nil, fmt.Errorf("verifying signatures: %w", err)
 	}
 
-	if err := checkProvenanceStatement(envelopes[0].GetStatement(), signer, builder, source); err != nil {
+	if err := checkProvenanceStatement(envelopes[0].GetStatement(), signers, builder, source); err != nil {
 		return nil, err
 	}
 
@@ -328,19 +358,30 @@ func verifyWithin(timeout time.Duration, verify func() error) error {
 }
 
 // checkProvenanceStatement checks a provenance statement whose signatures are
-// verified against the signer, builder and source, which is not checked when
-// empty. The verifier checks the builder only from SLSA build level 2 on,
-// where a trusted builder has to be bound to its signer, so that is the
-// level the check requires. A stage run still meets level 1 only, since it
-// signs its provenance itself.
-func checkProvenanceStatement(statement plattestation.Statement, signerSpec, builder, source string) error {
+// verified against the signers, one of which has to have signed it, the
+// builder and the source, which is not checked when empty. The verifier
+// checks the builder only from SLSA build level 2 on, where a trusted
+// builder has to be bound to its signer, so that is the level the check
+// requires. A stage run still meets level 1 only, since it signs its
+// provenance itself.
+func checkProvenanceStatement(statement plattestation.Statement, signerSpecs []string, builder, source string) error {
 	if statement == nil {
 		return errors.New("the sigstore bundle holds no in-toto statement")
 	}
 
-	signer, err := sapi.NewIdentityFromSpec(signerSpec)
-	if err != nil {
-		return fmt.Errorf("parsing signer identity: %w", err)
+	if len(signerSpecs) == 0 {
+		return errors.New("no expected signer")
+	}
+
+	signers := make([]*sapi.Identity, 0, len(signerSpecs))
+
+	for _, spec := range signerSpecs {
+		signer, err := sapi.NewIdentityFromSpec(spec)
+		if err != nil {
+			return fmt.Errorf("parsing signer identity: %w", err)
+		}
+
+		signers = append(signers, signer)
 	}
 
 	verifier, err := slsa.New()
@@ -353,7 +394,7 @@ func checkProvenanceStatement(statement plattestation.Statement, signerSpec, bui
 
 	opts := []slsa.VerificationOption{
 		slsa.WithRequireSignatures(true),
-		slsa.WithExpectedSigners([]*sapi.Identity{signer}),
+		slsa.WithExpectedSigners(signers),
 		slsa.WithParam("trusted_builders", []string{builder}),
 		slsa.WithMinLevel(2),
 		slsa.WithSkipBuildTypeChecks(true),
@@ -368,7 +409,10 @@ func checkProvenanceStatement(statement plattestation.Statement, signerSpec, bui
 	}
 
 	if err != nil {
-		return fmt.Errorf("expected signer %s, builder %s and source %s: %w", signerSpec, builder, source, err)
+		return fmt.Errorf(
+			"expected signer %s, builder %s and source %s: %w",
+			strings.Join(signerSpecs, " or "), builder, source, err,
+		)
 	}
 
 	return nil

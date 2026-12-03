@@ -49,7 +49,7 @@ steps:
       - "K8S_ORG=${_K8S_ORG}"
       - "K8S_REPO=${_K8S_REPO}"
       - "K8S_REF=${_K8S_REF}"
-      - GOOGLE_SERVICE_ACCOUNT_NAME=krel-staging@k8s-releng-prod.iam.gserviceaccount.com
+      - "GOOGLE_SERVICE_ACCOUNT_NAME=${_STAGING_SIGNER}"
       - "KUBE_PARALLEL_BUILD_MEMORY=64"
     secretEnv:
       - GITHUB_TOKEN
@@ -78,7 +78,7 @@ steps:
       - "--in-place"
       - "--attach-to-images=${_STAGE_BUCKET}/stage/${_BUILDVERSION}/image-provenance.json"
       - "--image-repository=${_STAGE_REGISTRY}"
-      - "--impersonate-service-account=krel-staging@k8s-releng-prod.iam.gserviceaccount.com"
+      - "--impersonate-service-account=${_STAGING_SIGNER}"
       - "--log-level=${_LOG_LEVEL}"
       - "${_STAGE_BUCKET}/stage/${_BUILDVERSION}/provenance.json"
       - "${_STAGE_BUCKET}/stage/${_BUILDVERSION}/image-provenance.json"
@@ -138,3 +138,9 @@ substitutions:
   # the staged images, the only one the provenance of the images gets
   # attached in. We default to the mock registry, like the bucket.
   _STAGE_REGISTRY: "us-central1-docker.pkg.dev/k8s-staging-images/kubernetes-mock"
+
+  # _STAGING_SIGNER is set by krel gcb to the service account the images and
+  # the provenance get signed as: krel-staging for nomock stages,
+  # krel-staging-mock for mock ones, which may build forks. We default to the
+  # mock signer, like the bucket.
+  _STAGING_SIGNER: "krel-staging-mock@k8s-releng-prod.iam.gserviceaccount.com"

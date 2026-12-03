@@ -201,6 +201,7 @@ func TestSetGCBSubstitutionsSuccess(t *testing.T) {
 				"K8S_REF":                git.DefaultRef,
 				"STAGE_BUCKET":           "gs://test-bucket",
 				"STAGE_REGISTRY":         release.GCRIOPathMock,
+				"STAGING_SIGNER":         release.MockStagingSigner,
 			},
 		},
 		{
@@ -232,6 +233,7 @@ func TestSetGCBSubstitutionsSuccess(t *testing.T) {
 				"K8S_REF":                git.DefaultRef,
 				"STAGE_BUCKET":           "gs://test-bucket",
 				"STAGE_REGISTRY":         release.GCRIOPathStaging,
+				"STAGING_SIGNER":         release.StagingSigner,
 			},
 		},
 		{
@@ -264,7 +266,43 @@ func TestSetGCBSubstitutionsSuccess(t *testing.T) {
 				"K8S_REF":                git.DefaultRef,
 				"STAGE_BUCKET":           "gs://test-bucket",
 				"STAGE_REGISTRY":         release.GCRIOPathMock,
+				"STAGING_SIGNER":         release.MockStagingSigner,
 				"FASTLY_SERVICE_NAME":    "dl.k8s.dev",
+			},
+		},
+		{
+			name: "main branch beta - nomock release",
+			gcbOpts: &gcb.Options{
+				Release:      true,
+				NoMock:       true,
+				Branch:       git.DefaultBranch,
+				ReleaseType:  release.ReleaseTypeBeta,
+				BuildVersion: "v1.33.7",
+				GcpUser:      "test-user",
+			},
+			repoMock:    mockRepo(),
+			versionMock: mockVersion("v1.33.7"),
+			releaseMock: mockRelease("v1.33.7"),
+			expected: map[string]string{
+				"RELEASE_BRANCH":         git.DefaultBranch,
+				"TOOL_ORG":               "",
+				"TOOL_REPO":              "",
+				"TOOL_REF":               "",
+				"FORCE_BUILD_KREL":       "",
+				"TYPE":                   release.ReleaseTypeBeta,
+				"TYPE_TAG":               release.ReleaseTypeBeta,
+				"MAJOR_VERSION_TAG":      "1",
+				"MINOR_VERSION_TAG":      "33",
+				"PATCH_VERSION_TAG":      "7",
+				"KUBERNETES_VERSION_TAG": "1.33.7",
+				"KUBERNETES_GCS_BUCKET":  "gs://test-bucket/stage/v1.33.7/v1.33.7/gcs-stage/v1.33.7",
+				"K8S_ORG":                git.DefaultGithubOrg,
+				"K8S_REPO":               git.DefaultGithubRepo,
+				"K8S_REF":                git.DefaultRef,
+				"STAGE_BUCKET":           "gs://test-bucket",
+				"STAGE_REGISTRY":         release.GCRIOPathStaging,
+				"STAGING_SIGNER":         release.StagingSigner,
+				"FASTLY_SERVICE_NAME":    "dl.k8s.io",
 			},
 		},
 		{
@@ -295,6 +333,7 @@ func TestSetGCBSubstitutionsSuccess(t *testing.T) {
 				"K8S_REF":                git.DefaultRef,
 				"STAGE_BUCKET":           "gs://test-bucket",
 				"STAGE_REGISTRY":         release.GCRIOPathMock,
+				"STAGING_SIGNER":         release.MockStagingSigner,
 			},
 		},
 		{
@@ -325,6 +364,7 @@ func TestSetGCBSubstitutionsSuccess(t *testing.T) {
 				"K8S_REF":                git.DefaultRef,
 				"STAGE_BUCKET":           "gs://test-bucket",
 				"STAGE_REGISTRY":         release.GCRIOPathMock,
+				"STAGING_SIGNER":         release.MockStagingSigner,
 			},
 		},
 		{
@@ -359,6 +399,7 @@ func TestSetGCBSubstitutionsSuccess(t *testing.T) {
 				"K8S_REF":                git.DefaultRef,
 				"STAGE_BUCKET":           "gs://test-bucket",
 				"STAGE_REGISTRY":         release.GCRIOPathMock,
+				"STAGING_SIGNER":         release.MockStagingSigner,
 			},
 		},
 		{
@@ -393,6 +434,7 @@ func TestSetGCBSubstitutionsSuccess(t *testing.T) {
 				"K8S_REF":                git.DefaultRef,
 				"STAGE_BUCKET":           "gs://test-bucket",
 				"STAGE_REGISTRY":         release.GCRIOPathMock,
+				"STAGING_SIGNER":         release.MockStagingSigner,
 			},
 		},
 		{
@@ -424,6 +466,7 @@ func TestSetGCBSubstitutionsSuccess(t *testing.T) {
 				"K8S_REF":                git.DefaultRef,
 				"STAGE_BUCKET":           "gs://test-bucket",
 				"STAGE_REGISTRY":         release.GCRIOPathMock,
+				"STAGING_SIGNER":         release.MockStagingSigner,
 			},
 		},
 		{
@@ -454,6 +497,7 @@ func TestSetGCBSubstitutionsSuccess(t *testing.T) {
 				"K8S_REF":                git.DefaultRef,
 				"STAGE_BUCKET":           "gs://test-bucket",
 				"STAGE_REGISTRY":         release.GCRIOPathMock,
+				"STAGING_SIGNER":         release.MockStagingSigner,
 			},
 		},
 	}
