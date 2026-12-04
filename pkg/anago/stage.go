@@ -1224,6 +1224,19 @@ func (d *DefaultStage) GenerateBillOfMaterials() error {
 		return fmt.Errorf("pre-populating go module cache: %w", err)
 	}
 
+	// bom reads the version of the source tree from the most recent tag,
+	// which has to be in the history of HEAD. When the release branch gets
+	// created, that tag is only on the release branch, while the changelog
+	// generation leaves the default branch checked out.
+	repo, err := d.impl.OpenRepo(gitRoot)
+	if err != nil {
+		return fmt.Errorf("open Kubernetes repository: %w", err)
+	}
+
+	if err := d.impl.Checkout(repo, d.options.ReleaseBranch); err != nil {
+		return fmt.Errorf("checking out branch %s: %w", d.options.ReleaseBranch, err)
+	}
+
 	// For the Kubernetes source, we only generate the SBOM once as both
 	// versions are cut from the same point in the git history. The
 	// resulting SPDX document will be customized for each version

@@ -24,6 +24,7 @@ import (
 	intoto "github.com/in-toto/attestation/go/v1"
 	"github.com/stretchr/testify/require"
 
+	"sigs.k8s.io/bom/pkg/bom"
 	"sigs.k8s.io/bom/pkg/spdx"
 	"sigs.k8s.io/release-sdk/git"
 
@@ -869,6 +870,20 @@ func TestGenerateBillOfMaterials(t *testing.T) {
 			shouldError: true,
 		},
 		{
+			// OpenRepo fails
+			prepare: func(mock *anagofakes.FakeStageImpl) {
+				mock.OpenRepoReturns(nil, err)
+			},
+			shouldError: true,
+		},
+		{
+			// Checkout fails
+			prepare: func(mock *anagofakes.FakeStageImpl) {
+				mock.CheckoutReturns(err)
+			},
+			shouldError: true,
+		},
+		{
 			// GenerateSourceTreeBOM fails
 			prepare: func(mock *anagofakes.FakeStageImpl) {
 				mock.GenerateSourceTreeBOMReturns(nil, err)
@@ -959,6 +974,35 @@ func TestGenerateBillOfMaterials(t *testing.T) {
 			require.NoError(t, err)
 		}
 	}
+}
+
+func TestGenerateBillOfMaterialsChecksOutReleaseBranch(t *testing.T) {
+	opts := anago.DefaultStageOptions()
+	opts.ReleaseBranch = "release-1.38"
+	sut := anago.NewDefaultStage(opts)
+	sut.SetState(
+		generateTestingStageState(&testStateParameters{versionsTag: &testVersionTag}),
+	)
+
+	mock := &anagofakes.FakeStageImpl{}
+
+	var steps []string
+
+	mock.CheckoutCalls(func(_ *git.Repo, rev string, _ ...string) error {
+		steps = append(steps, "checkout "+rev)
+
+		return nil
+	})
+	mock.GenerateSourceTreeBOMCalls(func(*bom.GenerateOptions) (*spdx.Document, error) {
+		steps = append(steps, "generate source SBOM")
+
+		return &spdx.Document{}, nil
+	})
+	mock.GenerateVersionArtifactsBOMReturns(&anago.ArtifactsBOM{Doc: &spdx.Document{}}, nil)
+	sut.SetImpl(mock)
+
+	require.NoError(t, sut.GenerateBillOfMaterials())
+	require.Equal(t, []string{"checkout release-1.38", "generate source SBOM"}, steps)
 }
 
 func TestTagRepositoryIdempotent(t *testing.T) {
