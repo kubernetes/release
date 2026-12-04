@@ -477,6 +477,10 @@ func (d *DefaultStage) TagRepository() error {
 		return fmt.Errorf("open Kubernetes repository: %w", err)
 	}
 
+	// Whether the checked out release branch was found at the build version
+	// commit, before this run adds release commits to it.
+	branchChecked := false
+
 	for _, version := range d.state.versions.Ordered() {
 		logrus.Infof("Preparing version %s", version)
 
@@ -514,6 +518,10 @@ func (d *DefaultStage) TagRepository() error {
 				if parentCommit, perr := d.impl.RevParse(repo, version+"^"); perr == nil && parentCommit == expectedCommitSHA {
 					logrus.Infof("Tag %s already points to a release commit on top of %s, skipping tag creation", version, expectedCommitSHA)
 
+					// An earlier run checked the branch and added that
+					// release commit.
+					branchChecked = true
+
 					continue
 				}
 			}
@@ -521,42 +529,8 @@ func (d *DefaultStage) TagRepository() error {
 			return fmt.Errorf("tag %s already exists but points to commit %s, expected %s", version, existingTagCommit, expectedCommitSHA)
 		}
 
-		if d.state.createReleaseBranch {
-			logrus.Infof("Creating release branch %s", d.options.ReleaseBranch)
-
-			if version == d.state.versions.Prime() {
-				logrus.Infof("Version %s is the prime version", version)
-				logrus.Infof(
-					"Creating release branch %s from commit %s",
-					d.options.ReleaseBranch, commit,
-				)
-
-				// Use -B so a re-run resets the branch to the build commit
-				// instead of failing if it already exists from a previous
-				// partial run. This also guarantees HEAD is at the build
-				// commit, so the empty release commit below is not stacked on
-				// top of a stale one.
-				if err := d.impl.Checkout(
-					repo, "-B", d.options.ReleaseBranch, commit,
-				); err != nil {
-					return fmt.Errorf("create release branch: %w", err)
-				}
-			} else {
-				logrus.Infof(
-					"Version %s is not the prime, checking out %s branch",
-					version, git.DefaultBranch,
-				)
-
-				if err := d.impl.Checkout(repo, git.DefaultBranch); err != nil {
-					return fmt.Errorf("checkout %s branch: %w", git.DefaultBranch, err)
-				}
-			}
-		} else {
-			logrus.Infof("Checking out branch %s", d.options.ReleaseBranch)
-
-			if err := d.impl.Checkout(repo, d.options.ReleaseBranch); err != nil {
-				return fmt.Errorf("checking out branch %s: %w", d.options.ReleaseBranch, err)
-			}
+		if err := d.checkoutForVersion(repo, version, commit, &branchChecked); err != nil {
+			return err
 		}
 
 		// `branch == ""` in case we checked out a commit directly, which is
@@ -1673,6 +1647,88 @@ func (d *defaultStageImpl) pushStatement(
 	// Push the provenance file to GCS
 	if err := d.PushReleaseArtifacts(pushBuildOptions, f.Name(), filepath.Join(gcsPath, fileName)); err != nil {
 		return fmt.Errorf("pushing provenance manifest: %w", err)
+	}
+
+	return nil
+}
+
+// checkBranchAtCommit checks that the checked out release branch is at the
+// commit of the build version.
+func (d *DefaultStage) checkBranchAtCommit(repo *git.Repo, commit string) error {
+	head, err := d.impl.RevParse(repo, "HEAD")
+	if err != nil {
+		return fmt.Errorf("resolve the tip of branch %s: %w", d.options.ReleaseBranch, err)
+	}
+
+	expected, err := d.impl.RevParse(repo, commit)
+	if err != nil {
+		return fmt.Errorf("resolve the build version commit %s: %w", commit, err)
+	}
+
+	if head != expected {
+		return fmt.Errorf(
+			"branch %s is at %s, not at the commit %s of build version %s: wait for CI to build the tip of the branch and stage that build version",
+			d.options.ReleaseBranch, head, expected, d.options.BuildVersion,
+		)
+	}
+
+	return nil
+}
+
+// checkoutForVersion checks out where version gets tagged: the new release
+// branch at the build version commit, the default branch, or the existing
+// release branch, whose tip has to be the build version commit, checked
+// once per run, before release commits get added to it.
+func (d *DefaultStage) checkoutForVersion(repo *git.Repo, version, commit string, branchChecked *bool) error {
+	if d.state.createReleaseBranch {
+		logrus.Infof("Creating release branch %s", d.options.ReleaseBranch)
+
+		if version == d.state.versions.Prime() {
+			logrus.Infof("Version %s is the prime version", version)
+			logrus.Infof(
+				"Creating release branch %s from commit %s",
+				d.options.ReleaseBranch, commit,
+			)
+
+			// Use -B so a re-run resets the branch to the build commit
+			// instead of failing if it already exists from a previous
+			// partial run. This also guarantees HEAD is at the build
+			// commit, so the empty release commit below is not stacked on
+			// top of a stale one.
+			if err := d.impl.Checkout(
+				repo, "-B", d.options.ReleaseBranch, commit,
+			); err != nil {
+				return fmt.Errorf("create release branch: %w", err)
+			}
+		} else {
+			logrus.Infof(
+				"Version %s is not the prime, checking out %s branch",
+				version, git.DefaultBranch,
+			)
+
+			if err := d.impl.Checkout(repo, git.DefaultBranch); err != nil {
+				return fmt.Errorf("checkout %s branch: %w", git.DefaultBranch, err)
+			}
+		}
+	} else {
+		logrus.Infof("Checking out branch %s", d.options.ReleaseBranch)
+
+		if err := d.impl.Checkout(repo, d.options.ReleaseBranch); err != nil {
+			return fmt.Errorf("checking out branch %s: %w", d.options.ReleaseBranch, err)
+		}
+
+		// On a release branch, the release gets built from the tip of the
+		// branch, which has to be the commit of the build version: the
+		// one CI built, and the one the provenance of the stage records.
+		// The default branch gets detached at that commit later instead,
+		// and a fork's branch can't be at a commit CI built upstream.
+		if !*branchChecked && strings.HasPrefix(d.options.ReleaseBranch, "release-") && !release.StageFromFork() {
+			if err := d.checkBranchAtCommit(repo, commit); err != nil {
+				return err
+			}
+
+			*branchChecked = true
+		}
 	}
 
 	return nil
