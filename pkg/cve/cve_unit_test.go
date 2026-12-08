@@ -93,3 +93,67 @@ func TestCVEValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestReadRawInterface(t *testing.T) {
+	expected := CVE{
+		ID:            "CVE-2020-8559",
+		Title:         "Privilege escalation from compromised node to cluster",
+		Description:   "If an attacker is able to intercept certain requests to the Kubelet, they",
+		TrackingIssue: "https://github.com/kubernetes/kubernetes/issues/92914",
+		CVSSVector:    "CVSS:3.1/AV:N/AC:H/PR:H/UI:R/S:U/C:H/I:H/A:H",
+		CVSSScore:     6.4,
+		CVSSRating:    "Medium",
+		LinkedPRs:     []int{92941, 92969},
+	}
+
+	for _, tc := range []struct {
+		name    string
+		data    any
+		mustErr bool
+	}{
+		{
+			// This is what the YAML parser returns
+			name: "map[string]any",
+			data: map[string]any{
+				"id":          expected.ID,
+				"title":       expected.Title,
+				"description": expected.Description,
+				"issue":       expected.TrackingIssue,
+				"vector":      expected.CVSSVector,
+				"score":       6.4,
+				"rating":      expected.CVSSRating,
+				"linkedPRs":   []any{92941, 92969},
+			},
+		},
+		{
+			name: "map[any]any",
+			data: map[any]any{
+				"id":            expected.ID,
+				"title":         expected.Title,
+				"description":   expected.Description,
+				"trackingissue": expected.TrackingIssue,
+				"vector":        expected.CVSSVector,
+				"score":         6.4,
+				"rating":        expected.CVSSRating,
+				"linkedprs":     []any{int64(92941), 92969},
+			},
+		},
+		{name: "unexpected type", data: []string{"cve"}, mustErr: true},
+		{name: "nil data", data: nil, mustErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sut := CVE{}
+			err := sut.ReadRawInterface(tc.data)
+
+			if tc.mustErr {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, expected, sut)
+			require.NoError(t, sut.Validate())
+		})
+	}
+}

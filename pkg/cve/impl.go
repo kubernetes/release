@@ -135,7 +135,13 @@ func (impl *defaultClientImplementation) CopyToTemp(
 		return nil, fmt.Errorf("creating temp dir: %w", err)
 	}
 
+	// CVE maps are single files, so gsutil's parallel mode (-m) brings no
+	// benefit and crashes gsutil's Python on macOS after fork().
 	gcs := object.NewGCS()
+	gcs.SetOptions(
+		gcs.WithConcurrent(false),
+	)
+
 	if err := gcs.CopyToLocal(
 		object.GcsPrefix+filepath.Join(
 			opts.Bucket, opts.Directory, cve+mapExt,
@@ -158,6 +164,7 @@ func (impl *defaultClientImplementation) CopyFile(
 	gcs := object.NewGCS()
 	gcs.SetOptions(
 		gcs.WithNoClobber(false),
+		gcs.WithConcurrent(false),
 	)
 
 	path, err := gcs.NormalizePath(dest)
@@ -253,10 +260,13 @@ func (impl *defaultClientImplementation) CreateEmptyFile(cve string, _ *ClientOp
 		return nil, fmt.Errorf("checking new CVE ID: %w", err)
 	}
 
-	// Add a relnote-compatible struct with only the CVE data
+	// Add a relnote-compatible struct with only the CVE data. The tags are
+	// required because sigs.k8s.io/yaml marshals using the JSON field names
+	// and notes.ReleaseNotesMap only reads the lowercase `pr` and
+	// `datafields` keys.
 	noteMap := struct {
-		PR         int
-		DataFields map[string]*CVE
+		PR         int             `json:"pr"`
+		DataFields map[string]*CVE `json:"datafields"`
 	}{
 		PR: 0,
 		DataFields: map[string]*CVE{

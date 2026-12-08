@@ -19,7 +19,9 @@ package cve
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
+	"strings"
 
 	cvss "github.com/goark/go-cvss/v3/metric"
 )
@@ -34,51 +36,131 @@ type CVE struct {
 	CVSSScore     float32 `json:"score"              yaml:"score"`              // Numeric CVSS score (eg 6.2)
 	CVSSRating    string  `json:"rating"             yaml:"rating"`             // Severity bucket (eg Medium)
 	CalcLink      string  `json:"calclink,omitempty" yaml:"calclink,omitempty"` // Link to the CVE calculator (automatic)
-	LinkedPRs     []int   `json:"pullrequests"`                                 // List of linked PRs (to remove them from the release notes doc)
+	LinkedPRs     []int   `json:"linkedPRs"          yaml:"linkedPRs"`          // List of linked PRs (to remove them from the release notes doc)
 }
 
 // ReadRawInterface populates the CVE data struct from the raw array
 // as returned by the YAML parser.
 func (cve *CVE) ReadRawInterface(cvedata any) error {
-	if val, ok := cvedata.(map[any]any)["id"].(string); ok {
+	fields, err := normalizeCVEMap(cvedata)
+	if err != nil {
+		return err
+	}
+
+	if val, ok := fields["id"].(string); ok {
 		cve.ID = val
 	}
 
-	if val, ok := cvedata.(map[any]any)["title"].(string); ok {
+	if val, ok := fields["title"].(string); ok {
 		cve.Title = val
 	}
 
-	if val, ok := cvedata.(map[any]any)["issue"].(string); ok {
+	// The tracking issue is stored as `issue` but the field name is also
+	// accepted to support maps written from the marshalled struct.
+	if val, ok := fields["issue"].(string); ok {
+		cve.TrackingIssue = val
+	} else if val, ok := fields["trackingissue"].(string); ok {
 		cve.TrackingIssue = val
 	}
 
-	if val, ok := cvedata.(map[any]any)["vector"].(string); ok {
+	if val, ok := fields["vector"].(string); ok {
 		cve.CVSSVector = val
 	}
 
-	if val, ok := cvedata.(map[any]any)["score"].(float64); ok {
+	if val, ok := toFloat(fields["score"]); ok {
 		cve.CVSSScore = float32(val)
 	}
 
-	if val, ok := cvedata.(map[any]any)["rating"].(string); ok {
+	if val, ok := fields["rating"].(string); ok {
 		cve.CVSSRating = val
 	}
 
-	if val, ok := cvedata.(map[any]any)["description"].(string); ok {
+	if val, ok := fields["description"].(string); ok {
 		cve.Description = val
 	}
 	// Linked PRs is a list of the PR IDs
-	if val, ok := cvedata.(map[any]any)["linkedPRs"].([]any); ok {
+	// `pullrequests` was the key written by older versions of the map template.
+	val, ok := fields["linkedprs"].([]any)
+	if !ok {
+		val, ok = fields["pullrequests"].([]any)
+	}
+
+	if ok {
 		cve.LinkedPRs = []int{}
 
 		for _, prid := range val {
-			if prid, ok := prid.(int); ok {
+			if prid, ok := toInt(prid); ok {
 				cve.LinkedPRs = append(cve.LinkedPRs, prid)
 			}
 		}
 	}
 
 	return nil
+}
+
+// normalizeCVEMap converts the raw CVE data map as returned by the YAML
+// parser to a map keyed by lowercased strings. Both map[string]any (yaml.v3
+// and later) and map[any]any (yaml.v2) are supported.
+func normalizeCVEMap(cvedata any) (map[string]any, error) {
+	fields := map[string]any{}
+
+	switch rawFields := cvedata.(type) {
+	case map[string]any:
+		for key, value := range rawFields {
+			fields[strings.ToLower(key)] = value
+		}
+	case map[any]any:
+		for key, value := range rawFields {
+			keyString, ok := key.(string)
+			if !ok {
+				continue
+			}
+
+			fields[strings.ToLower(keyString)] = value
+		}
+	default:
+		return nil, fmt.Errorf("unable to read CVE data, unexpected type %T", cvedata)
+	}
+
+	return fields, nil
+}
+
+// toFloat converts the numeric types the YAML parser can return to a float64.
+func toFloat(value any) (float64, bool) {
+	switch num := value.(type) {
+	case float64:
+		return num, true
+	case float32:
+		return float64(num), true
+	case int:
+		return float64(num), true
+	case int64:
+		return float64(num), true
+	case uint64:
+		return float64(num), true
+	default:
+		return 0, false
+	}
+}
+
+// toInt converts the numeric types the YAML parser can return to an int.
+func toInt(value any) (int, bool) {
+	switch num := value.(type) {
+	case int:
+		return num, true
+	case int64:
+		return int(num), true
+	case uint64:
+		if num > math.MaxInt {
+			return 0, false
+		}
+
+		return int(num), true
+	case float64:
+		return int(num), true
+	default:
+		return 0, false
+	}
 }
 
 // Validate checks the data defined in a CVE map is complete and valid.
