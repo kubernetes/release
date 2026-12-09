@@ -81,9 +81,9 @@ func TestGenerateReleaseVersion(t *testing.T) {
 				require.Empty(t, res.Official())
 				require.Equal(t, "v1.18.0-rc.0", res.RC())
 				require.Empty(t, res.Beta())
-				require.Equal(t, "v1.19.0-alpha.0", res.Alpha())
+				require.Empty(t, res.Alpha())
 				require.Equal(t,
-					[]string{"v1.18.0-rc.0", "v1.19.0-alpha.0"},
+					[]string{"v1.18.0-rc.0"},
 					res.Ordered(),
 				)
 			},
@@ -150,6 +150,54 @@ func TestGenerateReleaseVersion(t *testing.T) {
 				require.Empty(t, res.Beta())
 				require.Equal(t, "v1.20.0-alpha.3", res.Alpha())
 				require.Equal(t, []string{"v1.20.0-alpha.3"}, res.Ordered())
+			},
+		},
+		{
+			// initial alpha from a snapshot of the upcoming alpha.0
+			releaseType:      release.ReleaseTypeAlpha,
+			version:          "v1.40.0-99.alpha.0+1713caffe1c",
+			branch:           git.DefaultBranch,
+			branchFromMaster: false,
+			expect: func(res *release.Versions, err error) {
+				require.NoError(t, err)
+				require.Equal(t, "v1.40.0-alpha.0", res.Prime())
+				require.Equal(t, "v1.40.0-alpha.0", res.Alpha())
+				require.Equal(t, []string{"v1.40.0-alpha.0"}, res.Ordered())
+			},
+		},
+		{
+			// beta from a snapshot of the upcoming beta.0
+			releaseType:      release.ReleaseTypeBeta,
+			version:          "v1.40.0-5.beta.0+1713caffe1c",
+			branch:           git.DefaultBranch,
+			branchFromMaster: false,
+			expect: func(res *release.Versions, err error) {
+				require.NoError(t, err)
+				require.Equal(t, "v1.40.0-beta.0", res.Prime())
+				require.Equal(t, []string{"v1.40.0-beta.0"}, res.Ordered())
+			},
+		},
+		{
+			// alpha from a snapshot of the upcoming beta.0
+			releaseType:      release.ReleaseTypeAlpha,
+			version:          "v1.40.0-5.beta.0+1713caffe1c",
+			branch:           git.DefaultBranch,
+			branchFromMaster: false,
+			expect: func(res *release.Versions, err error) {
+				require.Error(t, err)
+				require.Nil(t, res)
+			},
+		},
+		{
+			// new branch from a snapshot of the upcoming alpha.0
+			releaseType:      release.ReleaseTypeRC,
+			version:          "v1.40.0-99.alpha.0+1713caffe1c",
+			branch:           "release-1.40",
+			branchFromMaster: true,
+			expect: func(res *release.Versions, err error) {
+				require.NoError(t, err)
+				require.Equal(t, "v1.40.0-rc.0", res.Prime())
+				require.Empty(t, res.Alpha())
 			},
 		},
 		{
