@@ -1105,6 +1105,12 @@ func (rn *ReleaseNote) ApplyMap(noteMap *ReleaseNotesMap, markdownLinks bool) er
 		"pr": rn.PrNumber,
 	}).Debugf("Applying map to note")
 
+	// A map overrides the release-note-none label; only the map's own
+	// do_not_publish field can exclude a mapped note.
+	if !rn.IsMapped {
+		rn.DoNotPublish = false
+	}
+
 	rn.IsMapped = true
 
 	if noteMap.PRBody != nil && rn.PRBody != "" && rn.PRBody != *noteMap.PRBody {
