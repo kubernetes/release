@@ -18,6 +18,7 @@ limitations under the License.
 package anago_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -409,6 +410,71 @@ func TestTagRepository(t *testing.T) {
 		} else {
 			require.NoError(t, err)
 		}
+	}
+}
+
+func TestTagRepositoryVersionBump(t *testing.T) {
+	for name, tc := range map[string]struct {
+		versions          *release.Versions
+		bumped            bool
+		bumpErr           error
+		expectedMessage   string
+		expectedEmpty     int
+		expectedTagErrors bool
+	}{
+		"rc-0-bumped": {
+			versions:        release.NewReleaseVersions("v1.20.0-rc.0", "", "v1.20.0-rc.0", "", ""),
+			bumped:          true,
+			expectedMessage: "Bump version to 1.20 rc.0",
+		},
+		"official-bumped": {
+			versions:        release.NewReleaseVersions("v1.20.1", "v1.20.1", "", "", ""),
+			bumped:          true,
+			expectedMessage: "Bump version to 1.20.1",
+		},
+		"nothing-to-bump-falls-back-to-empty-commit": {
+			versions:        release.NewReleaseVersions("v1.20.0-rc.0", "", "v1.20.0-rc.0", "", ""),
+			bumped:          false,
+			expectedMessage: "Bump version to 1.20 rc.0",
+			expectedEmpty:   1,
+		},
+		"bump-fails": {
+			versions:          release.NewReleaseVersions("v1.20.0-rc.0", "", "v1.20.0-rc.0", "", ""),
+			bumpErr:           errors.New("bump"),
+			expectedMessage:   "Bump version to 1.20 rc.0",
+			expectedTagErrors: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			opts := anago.DefaultStageOptions()
+			opts.BuildVersion = "v1.20.0-beta.1.358+4628c605aadb9b"
+			opts.ReleaseBranch = "release-1.20"
+			state := anago.DefaultState()
+			require.NoError(t, opts.Validate(state))
+
+			sut := anago.NewDefaultStage(opts)
+
+			state.SetVersions(tc.versions)
+			sut.SetState(&anago.StageState{State: state})
+
+			mock := &anagofakes.FakeStageImpl{}
+			mock.RevParseTagReturns("", errors.New("no tag"))
+			mock.CurrentBranchReturns("release-1.20", nil)
+			mock.CommitVersionBumpReturns(tc.bumped, tc.bumpErr)
+			sut.SetImpl(mock)
+
+			err := sut.TagRepository()
+			if tc.expectedTagErrors {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			require.Equal(t, 1, mock.CommitVersionBumpCallCount())
+			_, msg := mock.CommitVersionBumpArgsForCall(0)
+			require.Equal(t, tc.expectedMessage, msg)
+			require.Equal(t, tc.expectedEmpty, mock.CommitEmptyCallCount())
+		})
 	}
 }
 

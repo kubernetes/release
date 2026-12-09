@@ -132,6 +132,20 @@ type FakeStageImpl struct {
 	commitEmptyReturnsOnCall map[int]struct {
 		result1 error
 	}
+	CommitVersionBumpStub        func(string, string) (bool, error)
+	commitVersionBumpMutex       sync.RWMutex
+	commitVersionBumpArgsForCall []struct {
+		arg1 string
+		arg2 string
+	}
+	commitVersionBumpReturns struct {
+		result1 bool
+		result2 error
+	}
+	commitVersionBumpReturnsOnCall map[int]struct {
+		result1 bool
+		result2 error
+	}
 	ConfigureDockerStub        func() error
 	configureDockerMutex       sync.RWMutex
 	configureDockerArgsForCall []struct {
@@ -1063,6 +1077,71 @@ func (fake *FakeStageImpl) CommitEmptyReturnsOnCall(i int, result1 error) {
 	fake.commitEmptyReturnsOnCall[i] = struct {
 		result1 error
 	}{result1}
+}
+
+func (fake *FakeStageImpl) CommitVersionBump(arg1 string, arg2 string) (bool, error) {
+	fake.commitVersionBumpMutex.Lock()
+	ret, specificReturn := fake.commitVersionBumpReturnsOnCall[len(fake.commitVersionBumpArgsForCall)]
+	fake.commitVersionBumpArgsForCall = append(fake.commitVersionBumpArgsForCall, struct {
+		arg1 string
+		arg2 string
+	}{arg1, arg2})
+	stub := fake.CommitVersionBumpStub
+	fakeReturns := fake.commitVersionBumpReturns
+	fake.recordInvocation("CommitVersionBump", []interface{}{arg1, arg2})
+	fake.commitVersionBumpMutex.Unlock()
+	if stub != nil {
+		return stub(arg1, arg2)
+	}
+	if specificReturn {
+		return ret.result1, ret.result2
+	}
+	return fakeReturns.result1, fakeReturns.result2
+}
+
+func (fake *FakeStageImpl) CommitVersionBumpCallCount() int {
+	fake.commitVersionBumpMutex.RLock()
+	defer fake.commitVersionBumpMutex.RUnlock()
+	return len(fake.commitVersionBumpArgsForCall)
+}
+
+func (fake *FakeStageImpl) CommitVersionBumpCalls(stub func(string, string) (bool, error)) {
+	fake.commitVersionBumpMutex.Lock()
+	defer fake.commitVersionBumpMutex.Unlock()
+	fake.CommitVersionBumpStub = stub
+}
+
+func (fake *FakeStageImpl) CommitVersionBumpArgsForCall(i int) (string, string) {
+	fake.commitVersionBumpMutex.RLock()
+	defer fake.commitVersionBumpMutex.RUnlock()
+	argsForCall := fake.commitVersionBumpArgsForCall[i]
+	return argsForCall.arg1, argsForCall.arg2
+}
+
+func (fake *FakeStageImpl) CommitVersionBumpReturns(result1 bool, result2 error) {
+	fake.commitVersionBumpMutex.Lock()
+	defer fake.commitVersionBumpMutex.Unlock()
+	fake.CommitVersionBumpStub = nil
+	fake.commitVersionBumpReturns = struct {
+		result1 bool
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *FakeStageImpl) CommitVersionBumpReturnsOnCall(i int, result1 bool, result2 error) {
+	fake.commitVersionBumpMutex.Lock()
+	defer fake.commitVersionBumpMutex.Unlock()
+	fake.CommitVersionBumpStub = nil
+	if fake.commitVersionBumpReturnsOnCall == nil {
+		fake.commitVersionBumpReturnsOnCall = make(map[int]struct {
+			result1 bool
+			result2 error
+		})
+	}
+	fake.commitVersionBumpReturnsOnCall[i] = struct {
+		result1 bool
+		result2 error
+	}{result1, result2}
 }
 
 func (fake *FakeStageImpl) ConfigureDocker() error {
