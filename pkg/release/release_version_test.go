@@ -81,9 +81,9 @@ func TestGenerateReleaseVersion(t *testing.T) {
 				require.Empty(t, res.Official())
 				require.Equal(t, "v1.18.0-rc.0", res.RC())
 				require.Empty(t, res.Beta())
-				require.Equal(t, "v1.19.0-alpha.0", res.Alpha())
+				require.Empty(t, res.Alpha())
 				require.Equal(t,
-					[]string{"v1.18.0-rc.0", "v1.19.0-alpha.0"},
+					[]string{"v1.18.0-rc.0"},
 					res.Ordered(),
 				)
 			},

@@ -180,11 +180,7 @@ func GenerateReleaseVersion(
 			major: branchMajor, minor: branchMinor,
 		}
 
-		// This is a new branch, set new alpha and RC versions
-		releaseVersions.alpha = fmt.Sprintf(
-			"v%d.%d.0-alpha.0", releaseBranch.major, releaseBranch.minor+1,
-		)
-
+		// This is a new branch, set the new RC version
 		releaseVersions.rc = fmt.Sprintf(
 			"v%d.%d.0-rc.0", releaseBranch.major, releaseBranch.minor,
 		)
