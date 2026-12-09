@@ -19,6 +19,7 @@ package release
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"maps"
@@ -90,6 +91,17 @@ const (
 
 	// stageBuildTag tags the Cloud Build jobs krel submits for a stage.
 	stageBuildTag = "STAGE"
+
+	// buildStatusSuccess is the status of a Cloud Build job or step that
+	// succeeded.
+	buildStatusSuccess = "SUCCESS"
+
+	// StageCommitStepID is the ID of the first step of the stage trigger
+	// config, which clones Kubernetes and writes the full commit of the build
+	// version to $BUILDER_OUTPUT/output. Cloud Build keeps each step's output
+	// in the build record by step index, and all other steps have to wait
+	// for it, so they can't change it.
+	StageCommitStepID = "kubernetes-commit"
 
 	// stageEntryPoint is the Cloud Build configuration of a stage.
 	stageEntryPoint = "https://git.k8s.io/release/gcb/stage/cloudbuild.yaml"
@@ -191,6 +203,10 @@ type stageBuild struct {
 	releaseType   string
 	releaseBranch string
 	nomock        bool
+
+	// k8sCommit is the Kubernetes commit the first step of the stage
+	// recorded, see StageCommitStepID, empty for stages without that step.
+	k8sCommit string
 }
 
 // gcsPath returns the gs:// path of the stage directory.
@@ -611,7 +627,7 @@ func (s *SigningBuild) publish(registry, dir string, statements []*namedStatemen
 // announces every build of the project, also the ones release managers
 // submit by hand, which must not get signed provenance.
 func parseStageBuild(build *cloudbuild.Build, triggerID, account string) (stage *stageBuild, err error) {
-	if build.Status != "SUCCESS" {
+	if build.Status != buildStatusSuccess {
 		return nil, fmt.Errorf("its status is %s, not SUCCESS", build.Status)
 	}
 
@@ -674,7 +690,153 @@ func parseStageBuild(build *cloudbuild.Build, triggerID, account string) (stage 
 		return nil, fmt.Errorf("its build version %q is not one", stage.buildVersion)
 	}
 
+	if stage.k8sCommit, err = stageKubernetesCommit(build, stage.buildVersion); err != nil {
+		return nil, err
+	}
+
 	return stage, nil
+}
+
+// stageKubernetesCommit returns the Kubernetes commit the first step of the
+// stage build recorded as its output, if it is the step StageCommitStepID.
+// The commit has to be the one of the build version, which krel stage builds,
+// so that a moving ref can't record another one. Only the stage trigger's
+// fixed config runs that step, it has to succeed, and every other step has to
+// wait for it, so nothing of the stage can change the commit it records.
+func stageKubernetesCommit(build *cloudbuild.Build, buildVersion string) (string, error) {
+	if len(build.Steps) == 0 || build.Steps[0].Id != StageCommitStepID {
+		return "", nil
+	}
+
+	// krel stage only builds the commit of the build version from
+	// kubernetes/kubernetes. A fork's branch tip gets built instead, so its
+	// stages keep only the ref.
+	if kubernetesURL(build) != fmt.Sprintf("https://github.com/%s/%s", DefaultK8sOrg, DefaultK8sRepo) {
+		return "", nil
+	}
+
+	if status := build.Steps[0].Status; status != buildStatusSuccess {
+		return "", fmt.Errorf("its %s step has status %q, not SUCCESS", StageCommitStepID, status)
+	}
+
+	if err := checkStepsWaitForFirst(build.Steps); err != nil {
+		return "", err
+	}
+
+	var outputs []string
+	if build.Results != nil {
+		outputs = build.Results.BuildStepOutputs
+	}
+
+	if len(outputs) == 0 || outputs[0] == "" {
+		return "", fmt.Errorf("its %s step recorded no commit", StageCommitStepID)
+	}
+
+	output, err := base64.StdEncoding.DecodeString(outputs[0])
+	if err != nil {
+		return "", fmt.Errorf("decoding the output of its %s step: %w", StageCommitStepID, err)
+	}
+
+	commit := strings.TrimSpace(string(output))
+	if !fullCommit.MatchString(commit) {
+		return "", fmt.Errorf("its %s step recorded %q, not a full commit", StageCommitStepID, commit)
+	}
+
+	if !commitOfBuildVersion(commit, buildVersion) {
+		return "", fmt.Errorf("its %s step recorded commit %s, not the one of build version %s", StageCommitStepID, commit, buildVersion)
+	}
+
+	// Kubernetes as the Cloud Build source would be another record of the
+	// commit, which has to agree.
+	if source := kubernetesSourceCommit(build); source != "" && source != commit {
+		return "", fmt.Errorf(
+			"its %s step recorded commit %s, its Kubernetes source is at %s", StageCommitStepID, commit, source,
+		)
+	}
+
+	return commit, nil
+}
+
+// kubernetesURL returns the URL of the Kubernetes repository a stage build
+// checks out: the one of _K8S_ORG and _K8S_REPO, or kubernetes/kubernetes
+// like krel stage without them.
+func kubernetesURL(build *cloudbuild.Build) string {
+	org, repo := build.Substitutions["_K8S_ORG"], build.Substitutions["_K8S_REPO"]
+	if org == "" {
+		org = DefaultK8sOrg
+	}
+
+	if repo == "" {
+		repo = DefaultK8sRepo
+	}
+
+	return fmt.Sprintf("https://github.com/%s/%s", org, repo)
+}
+
+// kubernetesSourceCommit returns the commit Cloud Build checked out as the
+// source of the stage build, if that is the Kubernetes repository. A
+// trigger's source is otherwise the repository of its config, which is not
+// Kubernetes.
+func kubernetesSourceCommit(build *cloudbuild.Build) string {
+	src := build.SourceProvenance
+	if src == nil || src.ResolvedGitSource == nil ||
+		strings.TrimSuffix(src.ResolvedGitSource.Url, ".git") != kubernetesURL(build) ||
+		!fullCommit.MatchString(src.ResolvedGitSource.Revision) {
+		return ""
+	}
+
+	return src.ResolvedGitSource.Revision
+}
+
+// commitOfBuildVersion returns whether commit is the one of buildVersion,
+// whose suffix after the "+" is an abbreviated commit.
+func commitOfBuildVersion(commit, buildVersion string) bool {
+	_, hash, ok := strings.Cut(buildVersion, "+")
+
+	return ok && len(hash) >= 7 && strings.HasPrefix(commit, hash)
+}
+
+// checkStepsWaitForFirst checks that every step after the first one waits
+// for it, directly or through other steps: a step without waitFor waits for
+// all steps before it, one with "-" starts with the build.
+func checkStepsWaitForFirst(steps []*cloudbuild.BuildStep) error {
+	index := make(map[string]int, len(steps))
+	for i, step := range steps {
+		if step.Id != "" {
+			index[step.Id] = i
+		}
+	}
+
+	waits := make([]bool, len(steps))
+	waits[0] = true
+
+	for i := 1; i < len(steps); i++ {
+		if len(steps[i].WaitFor) == 0 {
+			// All steps before it, including the first.
+			waits[i] = true
+
+			continue
+		}
+
+		// "-" starts the step with the build, also next to IDs.
+		for _, id := range steps[i].WaitFor {
+			if id == "-" {
+				waits[i] = false
+
+				break
+			}
+
+			if j, ok := index[id]; ok && j < i && waits[j] {
+				waits[i] = true
+			}
+		}
+
+		if !waits[i] {
+			return fmt.Errorf("its step %d doesn't wait for its %s step", i, StageCommitStepID)
+		}
+	}
+
+	return nil
 }
 
 // serviceAccountEmail returns the email of a service account given as email
@@ -902,7 +1064,15 @@ func signingBuildPredicate(build *cloudbuild.Build, stage *stageBuild) (*structp
 			args = append(args, arg)
 		}
 
-		steps = append(steps, map[string]any{"name": step.Name, "entrypoint": step.Entrypoint, "args": args})
+		waitFor := make([]any, 0, len(step.WaitFor))
+		for _, id := range step.WaitFor {
+			waitFor = append(waitFor, id)
+		}
+
+		steps = append(steps, map[string]any{
+			"id": step.Id, "name": step.Name, "entrypoint": step.Entrypoint, "args": args,
+			"waitFor": waitFor, "script": step.Script,
+		})
 	}
 
 	// The provenance is public, so it leaves out who submitted the stage.
@@ -937,7 +1107,7 @@ func signingBuildPredicate(build *cloudbuild.Build, stage *stageBuild) (*structp
 			BuildType:            SigningBuildType,
 			ExternalParameters:   external,
 			InternalParameters:   internal,
-			ResolvedDependencies: resolvedDependencies(build),
+			ResolvedDependencies: resolvedDependencies(build, stage.k8sCommit),
 		},
 		RunDetails: &slsa.RunDetails{
 			Builder: &slsa.Builder{Id: SigningBuildBuilder},
@@ -963,36 +1133,31 @@ func signingBuildPredicate(build *cloudbuild.Build, stage *stageBuild) (*structp
 }
 
 // resolvedDependencies returns the dependencies of the stage build its record
-// names: the source Cloud Build checked out, the kubernetes/release ref krel
-// came from and the images of the steps, by digest.
-func resolvedDependencies(build *cloudbuild.Build) []*intoto.ResourceDescriptor {
+// names: Kubernetes at the commit Cloud Build checked out as source or the
+// first step recorded, k8sCommit, the kubernetes/release ref krel came from
+// and the images of the steps, by digest.
+func resolvedDependencies(build *cloudbuild.Build, k8sCommit string) []*intoto.ResourceDescriptor {
 	deps := []*intoto.ResourceDescriptor{}
 
 	subs := build.Substitutions
 
 	// Kubernetes, from the Cloud Build source if that is the Kubernetes
-	// repository, which records the commit, or else from the repository and
-	// ref the stage checked out. A trigger's source is the repository of its
-	// config, which is not Kubernetes. Without _K8S_ORG and _K8S_REPO, krel
-	// stage checks out kubernetes/kubernetes. It always comes first, where
-	// the verification of the provenance takes the source from.
+	// repository, which records the commit, or from the commit the first
+	// step of the stage recorded, or else from the repository and ref the
+	// stage checked out. It always comes first, where the verification of
+	// the provenance takes the source from.
 	{
-		org, repo := subs["_K8S_ORG"], subs["_K8S_REPO"]
-		if org == "" {
-			org = DefaultK8sOrg
-		}
+		url := kubernetesURL(build)
 
-		if repo == "" {
-			repo = DefaultK8sRepo
-		}
-
-		url := fmt.Sprintf("https://github.com/%s/%s", org, repo)
-
-		if src := build.SourceProvenance; src != nil && src.ResolvedGitSource != nil &&
-			strings.TrimSuffix(src.ResolvedGitSource.Url, ".git") == url && fullCommit.MatchString(src.ResolvedGitSource.Revision) {
+		if source := kubernetesSourceCommit(build); source != "" {
 			deps = append(deps, &intoto.ResourceDescriptor{
 				Uri:    "git+" + url,
-				Digest: map[string]string{gitCommitDigest: src.ResolvedGitSource.Revision},
+				Digest: map[string]string{gitCommitDigest: source},
+			})
+		} else if ref := subs["_K8S_REF"]; k8sCommit != "" && (ref == "" || ref == DefaultK8sRef) {
+			deps = append(deps, &intoto.ResourceDescriptor{
+				Uri:    "git+" + url,
+				Digest: map[string]string{gitCommitDigest: k8sCommit},
 			})
 		} else {
 			dep := &intoto.ResourceDescriptor{Uri: "git+" + url}
