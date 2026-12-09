@@ -17,6 +17,9 @@ limitations under the License.
 package notes
 
 import (
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -99,4 +102,41 @@ func TestReleaseNotesMapIntegrity(t *testing.T) {
 
 	require.NotNil(t, *testMap.ReleaseNote.ActionRequired)
 	require.False(t, *testMap.ReleaseNote.ActionRequired)
+}
+
+// TestDirectoryMapProviderConcurrentLookups checks that maps are found when
+// the first lookups happen concurrently, as they do in the notes gatherer.
+func TestDirectoryMapProviderConcurrentLookups(t *testing.T) {
+	const pr = 12345
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(
+		filepath.Join(dir, "CVE-2020-8559.yaml"),
+		[]byte("pr: 12345\ndatafields:\n  cve:\n    id: CVE-2020-8559\n"),
+		0o600,
+	))
+
+	for range 50 {
+		provider, err := NewProviderFromInitString(dir)
+		require.NoError(t, err)
+
+		results := make([][]*ReleaseNotesMap, maxParallelRequests)
+
+		var wg sync.WaitGroup
+		for i := range results {
+			wg.Go(func() {
+				maps, err := provider.GetMapsForPR(pr)
+				require.NoError(t, err)
+
+				results[i] = maps
+			})
+		}
+
+		wg.Wait()
+
+		for _, maps := range results {
+			require.Len(t, maps, 1)
+			require.Contains(t, maps[0].DataFields, "cve")
+		}
+	}
 }

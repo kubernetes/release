@@ -22,6 +22,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/sirupsen/logrus"
 	"go.yaml.in/yaml/v4"
@@ -133,37 +134,46 @@ type ReleaseNotesDataField any
 type DirectoryMapProvider struct {
 	Path string
 	Maps map[int][]*ReleaseNotesMap
+
+	// mu guards the lazy loading of Maps, because the release notes
+	// gatherer calls GetMapsForPR from several goroutines at once.
+	mu sync.Mutex
 }
 
 // GetMapsForPR get the release notes maps for a specific PR number.
 func (mp *DirectoryMapProvider) GetMapsForPR(pr int) (notesMap []*ReleaseNotesMap, err error) {
+	mp.mu.Lock()
+	defer mp.mu.Unlock()
+
 	if mp.Maps == nil {
-		err := mp.readMaps()
-		if err != nil {
+		if err := mp.readMaps(); err != nil {
 			return nil, fmt.Errorf("while reading release notes maps: %w", err)
 		}
 	}
 
-	if notesMap, ok := mp.Maps[pr]; ok {
-		return notesMap, nil
-	}
-
-	return nil, nil
+	return mp.Maps[pr], nil
 }
 
-// readMaps Open the dir and read dir notes.
+// readMaps Open the dir and read dir notes. Maps is only set once every map
+// file was parsed, so callers never see a partially populated result.
 func (mp *DirectoryMapProvider) readMaps() error {
 	var fileList []string
 
-	mp.Maps = map[int][]*ReleaseNotesMap{}
+	if err := filepath.Walk(mp.Path, func(path string, _ os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
 
-	err := filepath.Walk(mp.Path, func(path string, info os.FileInfo, err error) error {
 		if filepath.Ext(path) == ".yaml" || filepath.Ext(path) == ".yml" {
 			fileList = append(fileList, path)
 		}
 
 		return nil
-	})
+	}); err != nil {
+		return fmt.Errorf("listing note maps in %s: %w", mp.Path, err)
+	}
+
+	maps := map[int][]*ReleaseNotesMap{}
 
 	for _, fileName := range fileList {
 		notemaps, err := ParseReleaseNotesMap(fileName)
@@ -172,15 +182,13 @@ func (mp *DirectoryMapProvider) readMaps() error {
 		}
 
 		for i, notemap := range *notemaps {
-			if _, ok := mp.Maps[notemap.PR]; !ok {
-				mp.Maps[notemap.PR] = make([]*ReleaseNotesMap, 0)
-			}
-
-			mp.Maps[notemap.PR] = append(mp.Maps[notemap.PR], &(*notemaps)[i])
+			maps[notemap.PR] = append(maps[notemap.PR], &(*notemaps)[i])
 		}
 	}
 
+	mp.Maps = maps
+
 	logrus.Infof("Successfully parsed release notes maps for %d PRs from %s", len(mp.Maps), mp.Path)
 
-	return err
+	return nil
 }
