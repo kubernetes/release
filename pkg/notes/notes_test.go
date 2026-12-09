@@ -745,3 +745,56 @@ func TestBuildReleaseNote(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyMapDoNotPublish(t *testing.T) {
+	t.Parallel()
+
+	boolPtr := func(b bool) *bool { return &b }
+
+	mapWith := func(doNotPublish *bool) *ReleaseNotesMap {
+		m := &ReleaseNotesMap{PR: 1}
+		m.ReleaseNote.DoNotPublish = doNotPublish
+
+		return m
+	}
+
+	for _, tc := range []struct {
+		name         string
+		labelNone    bool
+		maps         []*ReleaseNotesMap
+		doNotPublish bool
+	}{
+		{
+			name:      "map without field overrides release-note-none label",
+			labelNone: true,
+			maps:      []*ReleaseNotesMap{mapWith(nil)},
+		},
+		{
+			name:      "map with false overrides release-note-none label",
+			labelNone: true,
+			maps:      []*ReleaseNotesMap{mapWith(boolPtr(false))},
+		},
+		{
+			name:         "map with true hides the note",
+			maps:         []*ReleaseNotesMap{mapWith(boolPtr(true))},
+			doNotPublish: true,
+		},
+		{
+			name:         "later map without field keeps an earlier true",
+			maps:         []*ReleaseNotesMap{mapWith(boolPtr(true)), mapWith(nil)},
+			doNotPublish: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			note := &ReleaseNote{PrNumber: 1, DoNotPublish: tc.labelNone}
+			for _, m := range tc.maps {
+				require.NoError(t, note.ApplyMap(m, false))
+			}
+
+			require.True(t, note.IsMapped)
+			require.Equal(t, tc.doNotPublish, note.DoNotPublish)
+		})
+	}
+}

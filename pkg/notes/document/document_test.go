@@ -461,6 +461,33 @@ func TestNew(t *testing.T) {
 				},
 			},
 		},
+		{
+			"notes marked to not be published are skipped, mapped or not",
+			func() *notes.ReleaseNotes {
+				n := notes.NewReleaseNotes()
+				n.Set(0, makeReleaseNote(notes.KindBug, "Published"))
+
+				hidden := makeReleaseNote(notes.KindBug, "Hidden")
+				hidden.DoNotPublish = true
+				n.Set(1, hidden)
+
+				mappedHidden := makeReleaseNote(notes.KindBug, "Mapped and hidden")
+				mappedHidden.DoNotPublish = true
+				mappedHidden.IsMapped = true
+				n.Set(2, mappedHidden)
+
+				return n
+			},
+			&Document{
+				NotesWithActionRequired: notes.Notes{},
+				Notes: NoteCollection{
+					NoteCategory{
+						Kind:        notes.KindBug,
+						NoteEntries: &notes.Notes{"Published"},
+					},
+				},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
