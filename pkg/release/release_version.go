@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/blang/semver/v4"
 	"github.com/sirupsen/logrus"
 
 	"sigs.k8s.io/release-sdk/regex"
@@ -124,6 +125,12 @@ func (r *Versions) Ordered() (versions []string) {
 	return versions
 }
 
+// isUpcomingPreRelease returns true for the pre-release part of a snapshot
+// before a tagged pre-release: <commit distance>.<label>.<N>.
+func isUpcomingPreRelease(pre []semver.PRVersion) bool {
+	return len(pre) == 3 && pre[0].IsNum && !pre[1].IsNum && pre[2].IsNum
+}
+
 // GenerateReleaseVersion returns the next build versions for the provided parameters.
 func GenerateReleaseVersion(
 	releaseType, version, branch string, branchFromMaster bool,
@@ -150,7 +157,24 @@ func GenerateReleaseVersion(
 	var labelID uint64 = 1
 
 	labelIDAvailable := false
-	if len(v.Pre) > 1 && v.Pre[1].IsNum {
+
+	switch {
+	case isUpcomingPreRelease(v.Pre):
+		// A snapshot of a not yet tagged pre-release, for example
+		// v1.40.0-99.alpha.0+1713caffe1c: 99 commits after the previous
+		// release, working towards v1.40.0-alpha.0. That version is the one
+		// to be tagged, not its successor.
+		label = v.Pre[1].String()
+		labelID = v.Pre[2].VersionNum
+		labelIDAvailable = true
+
+		if !branchFromMaster && releaseType != ReleaseTypeOfficial && label != releaseType {
+			return nil, fmt.Errorf(
+				"build version %s leads up to a %s release, which cannot be cut as release type %s",
+				version, label, releaseType,
+			)
+		}
+	case len(v.Pre) > 1 && v.Pre[1].IsNum:
 		labelIDAvailable = true
 		labelID = v.Pre[1].VersionNum + 1
 	}

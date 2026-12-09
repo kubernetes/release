@@ -160,6 +160,18 @@ func TestIsValidReleaseBuild(t *testing.T) {
 				rErr: false,
 			},
 		},
+		"ValidSnapshotBeforeAlpha": {
+			build: "v1.40.0-99.alpha.0+1713caffe1c",
+			want:  want{r: true},
+		},
+		"ValidSnapshotBeforeBeta": {
+			build: "v1.40.0-5.beta.0+1713caffe1c",
+			want:  want{r: true},
+		},
+		"InvalidSnapshotBeforeAlpha": {
+			build: "v1.40.0-99.alpha.0+xyz",
+			want:  want{r: false},
+		},
 		"ValidReleaseBuild": {
 			build: "v1.17.6.abcde",
 			want: want{

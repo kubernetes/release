@@ -57,6 +57,9 @@ const (
 	versionBuildRE     = `([0-9]{1,})\+([0-9a-f]{5,40})`
 	versionWorkspaceRE = `gitVersion ([^\n]+)`
 	versionDirtyRE     = `(-dirty)`
+	// versionUpcomingRE matches a snapshot before a tagged pre-release:
+	// <commit distance>.<label>.<N>, for example v1.40.0-99.alpha.0+1713caffe1c.
+	versionUpcomingRE = `^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[1-9][0-9]*\.[a-zA-Z]+\.(0|[1-9][0-9]*)(\+[0-9a-f]{5,40})?` + versionDirtyRE + `?$`
 
 	KubernetesTar = "kubernetes.tar.gz"
 
@@ -205,6 +208,10 @@ func ReadDockerizedVersion(workDir string) (string, error) {
 
 // IsValidReleaseBuild checks if build version is valid for release.
 func IsValidReleaseBuild(build string) (bool, error) {
+	if upcoming, err := regexp.MatchString(versionUpcomingRE, build); err != nil || upcoming {
+		return upcoming, err
+	}
+
 	// If the tag has a plus sign, then we force the versionBuildRe to match
 	if strings.Contains(build, "+") {
 		return regexp.MatchString("("+versionReleaseRE+`(`+versionBuildRE+")"+versionDirtyRE+"?)", build)
