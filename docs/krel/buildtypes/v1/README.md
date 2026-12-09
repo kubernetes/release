@@ -53,7 +53,9 @@ to. The artifacts of each version are built from the checkout of its tag.
 
 A `krel stage` run writes two statements with this predicate to the stage
 directory in the bucket, and the stage Cloud Build job signs both in place
-into sigstore bundles as `krel-staging@k8s-releng-prod.iam.gserviceaccount.com`:
+into sigstore bundles as `krel-staging@k8s-releng-prod.iam.gserviceaccount.com`,
+or as `krel-staging-mock@k8s-releng-prod.iam.gserviceaccount.com` for mock
+stages, which nothing trusts:
 
 - `provenance.json` is about the staged files, named by their `gs://` path.
   `krel release` checks the staged artifacts against it and publishes it
@@ -71,7 +73,7 @@ into sigstore bundles as `krel-staging@k8s-releng-prod.iam.gserviceaccount.com`:
   a bundle of the same statement already. The image promoter verifies it
   and carries it to `registry.k8s.io` when the images get promoted, once
   the promoter manifest of `k8s-staging-kubernetes` in kubernetes/k8s.io
-  has a provenance policy that trusts this signer.
+  has a provenance policy that trusts the krel-staging signer.
 
 ## Example
 

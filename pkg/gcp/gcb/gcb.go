@@ -518,6 +518,14 @@ func (g *GCB) SetGCBSubstitutions(toolOrg, toolRepo, toolRef, gcsBucket, forceBu
 		gcbSubs["STAGE_REGISTRY"] = release.GCRIOPathStaging
 	}
 
+	// Service account the images and the provenance of a stage, and the
+	// files of a release get signed as: mock stages and releases, which may
+	// build forks, sign as a signer of their own.
+	gcbSubs["STAGING_SIGNER"] = release.MockStagingSigner
+	if g.options.NoMock {
+		gcbSubs["STAGING_SIGNER"] = release.StagingSigner
+	}
+
 	if g.options.Release {
 		gcbSubs["KUBERNETES_GCS_BUCKET"] = fmt.Sprintf("%s/stage/%s/%s/gcs-stage/%s", gcsBucket, buildVersion, versions.Prime(), versions.Prime())
 		if g.options.NoMock {
