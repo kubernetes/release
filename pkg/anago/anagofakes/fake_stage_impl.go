@@ -45,6 +45,15 @@ type FakeStageImpl struct {
 	addBinariesToSBOMReturnsOnCall map[int]struct {
 		result1 error
 	}
+	AddImageVEXDocumentsStub        func(map[string][]byte, []*v1.ResourceDescriptor, string, string) error
+	addImageVEXDocumentsMutex       sync.RWMutex
+	addImageVEXDocumentsArgsForCall []FakeStageImplAddImageVEXDocumentsArgs
+	addImageVEXDocumentsReturns     struct {
+		result1 error
+	}
+	addImageVEXDocumentsReturnsOnCall map[int]struct {
+		result1 error
+	}
 	AddTarfilesToSBOMStub        func(*spdx.Document, string) error
 	addTarfilesToSBOMMutex       sync.RWMutex
 	addTarfilesToSBOMArgsForCall []struct {
@@ -55,6 +64,15 @@ type FakeStageImpl struct {
 		result1 error
 	}
 	addTarfilesToSBOMReturnsOnCall map[int]struct {
+		result1 error
+	}
+	AddVEXDocumentsStub        func(map[string][]byte, string, string) error
+	addVEXDocumentsMutex       sync.RWMutex
+	addVEXDocumentsArgsForCall []FakeStageImplAddVEXDocumentsArgs
+	addVEXDocumentsReturns     struct {
+		result1 error
+	}
+	addVEXDocumentsReturnsOnCall map[int]struct {
 		result1 error
 	}
 	BranchNeedsCreationStub        func(string, string, semver.Version) (bool, error)
@@ -473,6 +491,21 @@ type FakeStageImpl struct {
 		result1 string
 		result2 error
 	}
+	ScanVulnerabilitiesStub func([]struct {
+		Path     string
+		Platform string
+		Arch     string
+	}) (map[string][]byte, error)
+	scanVulnerabilitiesMutex       sync.RWMutex
+	scanVulnerabilitiesArgsForCall []FakeStageImplScanVulnerabilitiesArgs
+	scanVulnerabilitiesReturns     struct {
+		result1 map[string][]byte
+		result2 error
+	}
+	scanVulnerabilitiesReturnsOnCall map[int]struct {
+		result1 map[string][]byte
+		result2 error
+	}
 	StageLocalArtifactsStub        func(*build.Options) error
 	stageLocalArtifactsMutex       sync.RWMutex
 	stageLocalArtifactsArgsForCall []struct {
@@ -568,7 +601,32 @@ type FakeStageImpl struct {
 		result1 error
 	}
 	invocations      map[string][][]interface{}
+	callOrder        []string
 	invocationsMutex sync.RWMutex
+}
+
+// FakeStageImplAddImageVEXDocumentsArgs holds the arguments of one call to AddImageVEXDocuments.
+type FakeStageImplAddImageVEXDocumentsArgs struct {
+	Arg1 map[string][]byte
+	Arg2 []*v1.ResourceDescriptor
+	Arg3 string
+	Arg4 string
+}
+
+// FakeStageImplAddVEXDocumentsArgs holds the arguments of one call to AddVEXDocuments.
+type FakeStageImplAddVEXDocumentsArgs struct {
+	Arg1 map[string][]byte
+	Arg2 string
+	Arg3 string
+}
+
+// FakeStageImplScanVulnerabilitiesArgs holds the arguments of one call to ScanVulnerabilities.
+type FakeStageImplScanVulnerabilitiesArgs struct {
+	Arg1 []struct {
+		Path     string
+		Platform string
+		Arch     string
+	}
 }
 
 func (fake *FakeStageImpl) AddBinariesToSBOM(arg1 *spdx.Document, arg2 string) error {
@@ -633,6 +691,78 @@ func (fake *FakeStageImpl) AddBinariesToSBOMReturnsOnCall(i int, result1 error) 
 	}{result1}
 }
 
+func (fake *FakeStageImpl) AddImageVEXDocuments(arg1 map[string][]byte, arg2 []*v1.ResourceDescriptor, arg3 string, arg4 string) error {
+	var arg2Copy []*v1.ResourceDescriptor
+	if arg2 != nil {
+		arg2Copy = make([]*v1.ResourceDescriptor, len(arg2))
+		copy(arg2Copy, arg2)
+	}
+	fake.addImageVEXDocumentsMutex.Lock()
+	ret, specificReturn := fake.addImageVEXDocumentsReturnsOnCall[len(fake.addImageVEXDocumentsArgsForCall)]
+	fake.addImageVEXDocumentsArgsForCall = append(fake.addImageVEXDocumentsArgsForCall, FakeStageImplAddImageVEXDocumentsArgs{arg1, arg2Copy, arg3, arg4})
+	stub := fake.AddImageVEXDocumentsStub
+	fakeReturns := fake.addImageVEXDocumentsReturns
+	fake.recordInvocation("AddImageVEXDocuments", []interface{}{arg1, arg2Copy, arg3, arg4})
+	fake.addImageVEXDocumentsMutex.Unlock()
+	if stub != nil {
+		return stub(arg1, arg2, arg3, arg4)
+	}
+	if specificReturn {
+		return ret.result1
+	}
+	return fakeReturns.result1
+}
+
+func (fake *FakeStageImpl) AddImageVEXDocumentsCallCount() int {
+	fake.addImageVEXDocumentsMutex.RLock()
+	defer fake.addImageVEXDocumentsMutex.RUnlock()
+	return len(fake.addImageVEXDocumentsArgsForCall)
+}
+
+func (fake *FakeStageImpl) AddImageVEXDocumentsCalls(stub func(map[string][]byte, []*v1.ResourceDescriptor, string, string) error) {
+	fake.addImageVEXDocumentsMutex.Lock()
+	defer fake.addImageVEXDocumentsMutex.Unlock()
+	fake.AddImageVEXDocumentsStub = stub
+}
+
+func (fake *FakeStageImpl) AddImageVEXDocumentsArgsForCall(i int) (map[string][]byte, []*v1.ResourceDescriptor, string, string) {
+	fake.addImageVEXDocumentsMutex.RLock()
+	defer fake.addImageVEXDocumentsMutex.RUnlock()
+	argsForCall := fake.addImageVEXDocumentsArgsForCall[i]
+	return argsForCall.Arg1, argsForCall.Arg2, argsForCall.Arg3, argsForCall.Arg4
+}
+
+func (fake *FakeStageImpl) AddImageVEXDocumentsArgs() []FakeStageImplAddImageVEXDocumentsArgs {
+	fake.addImageVEXDocumentsMutex.RLock()
+	defer fake.addImageVEXDocumentsMutex.RUnlock()
+	args := make([]FakeStageImplAddImageVEXDocumentsArgs, len(fake.addImageVEXDocumentsArgsForCall))
+	copy(args, fake.addImageVEXDocumentsArgsForCall)
+	return args
+}
+
+func (fake *FakeStageImpl) AddImageVEXDocumentsReturns(result1 error) {
+	fake.addImageVEXDocumentsMutex.Lock()
+	defer fake.addImageVEXDocumentsMutex.Unlock()
+	fake.AddImageVEXDocumentsStub = nil
+	fake.addImageVEXDocumentsReturns = struct {
+		result1 error
+	}{result1}
+}
+
+func (fake *FakeStageImpl) AddImageVEXDocumentsReturnsOnCall(i int, result1 error) {
+	fake.addImageVEXDocumentsMutex.Lock()
+	defer fake.addImageVEXDocumentsMutex.Unlock()
+	fake.AddImageVEXDocumentsStub = nil
+	if fake.addImageVEXDocumentsReturnsOnCall == nil {
+		fake.addImageVEXDocumentsReturnsOnCall = make(map[int]struct {
+			result1 error
+		})
+	}
+	fake.addImageVEXDocumentsReturnsOnCall[i] = struct {
+		result1 error
+	}{result1}
+}
+
 func (fake *FakeStageImpl) AddTarfilesToSBOM(arg1 *spdx.Document, arg2 string) error {
 	fake.addTarfilesToSBOMMutex.Lock()
 	ret, specificReturn := fake.addTarfilesToSBOMReturnsOnCall[len(fake.addTarfilesToSBOMArgsForCall)]
@@ -691,6 +821,73 @@ func (fake *FakeStageImpl) AddTarfilesToSBOMReturnsOnCall(i int, result1 error) 
 		})
 	}
 	fake.addTarfilesToSBOMReturnsOnCall[i] = struct {
+		result1 error
+	}{result1}
+}
+
+func (fake *FakeStageImpl) AddVEXDocuments(arg1 map[string][]byte, arg2 string, arg3 string) error {
+	fake.addVEXDocumentsMutex.Lock()
+	ret, specificReturn := fake.addVEXDocumentsReturnsOnCall[len(fake.addVEXDocumentsArgsForCall)]
+	fake.addVEXDocumentsArgsForCall = append(fake.addVEXDocumentsArgsForCall, FakeStageImplAddVEXDocumentsArgs{arg1, arg2, arg3})
+	stub := fake.AddVEXDocumentsStub
+	fakeReturns := fake.addVEXDocumentsReturns
+	fake.recordInvocation("AddVEXDocuments", []interface{}{arg1, arg2, arg3})
+	fake.addVEXDocumentsMutex.Unlock()
+	if stub != nil {
+		return stub(arg1, arg2, arg3)
+	}
+	if specificReturn {
+		return ret.result1
+	}
+	return fakeReturns.result1
+}
+
+func (fake *FakeStageImpl) AddVEXDocumentsCallCount() int {
+	fake.addVEXDocumentsMutex.RLock()
+	defer fake.addVEXDocumentsMutex.RUnlock()
+	return len(fake.addVEXDocumentsArgsForCall)
+}
+
+func (fake *FakeStageImpl) AddVEXDocumentsCalls(stub func(map[string][]byte, string, string) error) {
+	fake.addVEXDocumentsMutex.Lock()
+	defer fake.addVEXDocumentsMutex.Unlock()
+	fake.AddVEXDocumentsStub = stub
+}
+
+func (fake *FakeStageImpl) AddVEXDocumentsArgsForCall(i int) (map[string][]byte, string, string) {
+	fake.addVEXDocumentsMutex.RLock()
+	defer fake.addVEXDocumentsMutex.RUnlock()
+	argsForCall := fake.addVEXDocumentsArgsForCall[i]
+	return argsForCall.Arg1, argsForCall.Arg2, argsForCall.Arg3
+}
+
+func (fake *FakeStageImpl) AddVEXDocumentsArgs() []FakeStageImplAddVEXDocumentsArgs {
+	fake.addVEXDocumentsMutex.RLock()
+	defer fake.addVEXDocumentsMutex.RUnlock()
+	args := make([]FakeStageImplAddVEXDocumentsArgs, len(fake.addVEXDocumentsArgsForCall))
+	copy(args, fake.addVEXDocumentsArgsForCall)
+	return args
+}
+
+func (fake *FakeStageImpl) AddVEXDocumentsReturns(result1 error) {
+	fake.addVEXDocumentsMutex.Lock()
+	defer fake.addVEXDocumentsMutex.Unlock()
+	fake.AddVEXDocumentsStub = nil
+	fake.addVEXDocumentsReturns = struct {
+		result1 error
+	}{result1}
+}
+
+func (fake *FakeStageImpl) AddVEXDocumentsReturnsOnCall(i int, result1 error) {
+	fake.addVEXDocumentsMutex.Lock()
+	defer fake.addVEXDocumentsMutex.Unlock()
+	fake.AddVEXDocumentsStub = nil
+	if fake.addVEXDocumentsReturnsOnCall == nil {
+		fake.addVEXDocumentsReturnsOnCall = make(map[int]struct {
+			result1 error
+		})
+	}
+	fake.addVEXDocumentsReturnsOnCall[i] = struct {
 		result1 error
 	}{result1}
 }
@@ -2722,6 +2919,101 @@ func (fake *FakeStageImpl) RevParseTagReturnsOnCall(i int, result1 string, resul
 	}{result1, result2}
 }
 
+func (fake *FakeStageImpl) ScanVulnerabilities(arg1 []struct {
+	Path     string
+	Platform string
+	Arch     string
+}) (map[string][]byte, error) {
+	var arg1Copy []struct {
+		Path     string
+		Platform string
+		Arch     string
+	}
+	if arg1 != nil {
+		arg1Copy = make([]struct {
+			Path     string
+			Platform string
+			Arch     string
+		}, len(arg1))
+		copy(arg1Copy, arg1)
+	}
+	fake.scanVulnerabilitiesMutex.Lock()
+	ret, specificReturn := fake.scanVulnerabilitiesReturnsOnCall[len(fake.scanVulnerabilitiesArgsForCall)]
+	fake.scanVulnerabilitiesArgsForCall = append(fake.scanVulnerabilitiesArgsForCall, FakeStageImplScanVulnerabilitiesArgs{arg1Copy})
+	stub := fake.ScanVulnerabilitiesStub
+	fakeReturns := fake.scanVulnerabilitiesReturns
+	fake.recordInvocation("ScanVulnerabilities", []interface{}{arg1Copy})
+	fake.scanVulnerabilitiesMutex.Unlock()
+	if stub != nil {
+		return stub(arg1)
+	}
+	if specificReturn {
+		return ret.result1, ret.result2
+	}
+	return fakeReturns.result1, fakeReturns.result2
+}
+
+func (fake *FakeStageImpl) ScanVulnerabilitiesCallCount() int {
+	fake.scanVulnerabilitiesMutex.RLock()
+	defer fake.scanVulnerabilitiesMutex.RUnlock()
+	return len(fake.scanVulnerabilitiesArgsForCall)
+}
+
+func (fake *FakeStageImpl) ScanVulnerabilitiesCalls(stub func([]struct {
+	Path     string
+	Platform string
+	Arch     string
+}) (map[string][]byte, error)) {
+	fake.scanVulnerabilitiesMutex.Lock()
+	defer fake.scanVulnerabilitiesMutex.Unlock()
+	fake.ScanVulnerabilitiesStub = stub
+}
+
+func (fake *FakeStageImpl) ScanVulnerabilitiesArgsForCall(i int) []struct {
+	Path     string
+	Platform string
+	Arch     string
+} {
+	fake.scanVulnerabilitiesMutex.RLock()
+	defer fake.scanVulnerabilitiesMutex.RUnlock()
+	argsForCall := fake.scanVulnerabilitiesArgsForCall[i]
+	return argsForCall.Arg1
+}
+
+func (fake *FakeStageImpl) ScanVulnerabilitiesArgs() []FakeStageImplScanVulnerabilitiesArgs {
+	fake.scanVulnerabilitiesMutex.RLock()
+	defer fake.scanVulnerabilitiesMutex.RUnlock()
+	args := make([]FakeStageImplScanVulnerabilitiesArgs, len(fake.scanVulnerabilitiesArgsForCall))
+	copy(args, fake.scanVulnerabilitiesArgsForCall)
+	return args
+}
+
+func (fake *FakeStageImpl) ScanVulnerabilitiesReturns(result1 map[string][]byte, result2 error) {
+	fake.scanVulnerabilitiesMutex.Lock()
+	defer fake.scanVulnerabilitiesMutex.Unlock()
+	fake.ScanVulnerabilitiesStub = nil
+	fake.scanVulnerabilitiesReturns = struct {
+		result1 map[string][]byte
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *FakeStageImpl) ScanVulnerabilitiesReturnsOnCall(i int, result1 map[string][]byte, result2 error) {
+	fake.scanVulnerabilitiesMutex.Lock()
+	defer fake.scanVulnerabilitiesMutex.Unlock()
+	fake.ScanVulnerabilitiesStub = nil
+	if fake.scanVulnerabilitiesReturnsOnCall == nil {
+		fake.scanVulnerabilitiesReturnsOnCall = make(map[int]struct {
+			result1 map[string][]byte
+			result2 error
+		})
+	}
+	fake.scanVulnerabilitiesReturnsOnCall[i] = struct {
+		result1 map[string][]byte
+		result2 error
+	}{result1, result2}
+}
+
 func (fake *FakeStageImpl) StageLocalArtifacts(arg1 *build.Options) error {
 	fake.stageLocalArtifactsMutex.Lock()
 	ret, specificReturn := fake.stageLocalArtifactsReturnsOnCall[len(fake.stageLocalArtifactsArgsForCall)]
@@ -3235,9 +3527,18 @@ func (fake *FakeStageImpl) Invocations() map[string][][]interface{} {
 	return copiedInvocations
 }
 
+func (fake *FakeStageImpl) CallOrder() []string {
+	fake.invocationsMutex.RLock()
+	defer fake.invocationsMutex.RUnlock()
+	order := make([]string, len(fake.callOrder))
+	copy(order, fake.callOrder)
+	return order
+}
+
 func (fake *FakeStageImpl) recordInvocation(key string, args []interface{}) {
 	fake.invocationsMutex.Lock()
 	defer fake.invocationsMutex.Unlock()
+	fake.callOrder = append(fake.callOrder, key)
 	if fake.invocations == nil {
 		fake.invocations = map[string][][]interface{}{}
 	}

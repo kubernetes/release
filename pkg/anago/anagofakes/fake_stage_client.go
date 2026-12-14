@@ -106,6 +106,15 @@ type FakeStageClient struct {
 	prepareWorkspaceReturnsOnCall map[int]struct {
 		result1 error
 	}
+	ScanVulnerabilitiesStub        func() error
+	scanVulnerabilitiesMutex       sync.RWMutex
+	scanVulnerabilitiesArgsForCall []struct{}
+	scanVulnerabilitiesReturns     struct {
+		result1 error
+	}
+	scanVulnerabilitiesReturnsOnCall map[int]struct {
+		result1 error
+	}
 	StageArtifactsStub        func() error
 	stageArtifactsMutex       sync.RWMutex
 	stageArtifactsArgsForCall []struct {
@@ -605,6 +614,58 @@ func (fake *FakeStageClient) PrepareWorkspaceReturnsOnCall(i int, result1 error)
 		})
 	}
 	fake.prepareWorkspaceReturnsOnCall[i] = struct {
+		result1 error
+	}{result1}
+}
+
+func (fake *FakeStageClient) ScanVulnerabilities() error {
+	fake.scanVulnerabilitiesMutex.Lock()
+	ret, specificReturn := fake.scanVulnerabilitiesReturnsOnCall[len(fake.scanVulnerabilitiesArgsForCall)]
+	fake.scanVulnerabilitiesArgsForCall = append(fake.scanVulnerabilitiesArgsForCall, struct{}{})
+	stub := fake.ScanVulnerabilitiesStub
+	fakeReturns := fake.scanVulnerabilitiesReturns
+	fake.recordInvocation("ScanVulnerabilities", []interface{}{})
+	fake.scanVulnerabilitiesMutex.Unlock()
+	if stub != nil {
+		return stub()
+	}
+	if specificReturn {
+		return ret.result1
+	}
+	return fakeReturns.result1
+}
+
+func (fake *FakeStageClient) ScanVulnerabilitiesCallCount() int {
+	fake.scanVulnerabilitiesMutex.RLock()
+	defer fake.scanVulnerabilitiesMutex.RUnlock()
+	return len(fake.scanVulnerabilitiesArgsForCall)
+}
+
+func (fake *FakeStageClient) ScanVulnerabilitiesCalls(stub func() error) {
+	fake.scanVulnerabilitiesMutex.Lock()
+	defer fake.scanVulnerabilitiesMutex.Unlock()
+	fake.ScanVulnerabilitiesStub = stub
+}
+
+func (fake *FakeStageClient) ScanVulnerabilitiesReturns(result1 error) {
+	fake.scanVulnerabilitiesMutex.Lock()
+	defer fake.scanVulnerabilitiesMutex.Unlock()
+	fake.ScanVulnerabilitiesStub = nil
+	fake.scanVulnerabilitiesReturns = struct {
+		result1 error
+	}{result1}
+}
+
+func (fake *FakeStageClient) ScanVulnerabilitiesReturnsOnCall(i int, result1 error) {
+	fake.scanVulnerabilitiesMutex.Lock()
+	defer fake.scanVulnerabilitiesMutex.Unlock()
+	fake.ScanVulnerabilitiesStub = nil
+	if fake.scanVulnerabilitiesReturnsOnCall == nil {
+		fake.scanVulnerabilitiesReturnsOnCall = make(map[int]struct {
+			result1 error
+		})
+	}
+	fake.scanVulnerabilitiesReturnsOnCall[i] = struct {
 		result1 error
 	}{result1}
 }
