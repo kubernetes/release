@@ -19,7 +19,7 @@ IMGNAME = go-runner
 APP_VERSION = $(shell cat VERSION)
 GO_MAJOR_VERSION ?= 1.27
 REVISION ?= 0
-GO_VERSION ?= 1.27.4
+GO_VERSION ?= 1.27.5
 OS_CODENAME ?= bookworm-slim
 
 # Build args
