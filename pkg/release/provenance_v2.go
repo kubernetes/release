@@ -445,7 +445,7 @@ func readSigningBuildProvenance(
 		return nil, nil, fmt.Errorf("reading %s: %w", file, err)
 	}
 
-	payload, err := verifyProvenanceBundle(data, verify, signer, SigningBuildBuilder, stageProvenanceSource())
+	payload, err := verifyProvenanceBundle(data, verify, []string{signer}, SigningBuildBuilder, stageProvenanceSource())
 	if err != nil {
 		return nil, nil, err
 	}
