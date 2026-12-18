@@ -345,6 +345,54 @@ func TestIsUpToDate(t *testing.T) {
 			newVersion: "1.28.1-2+00000000000000",
 			expected:   true,
 		},
+		{
+			name:       "Snapshot toward alpha.1 after alpha.0 snapshot",
+			oldVersion: "1.40.0-alpha.0.10+1713caffe1c",
+			newVersion: "1.40.0-11.alpha.1+deadbeef",
+			expected:   false,
+		},
+		{
+			name:       "Snapshot toward alpha.0 after alpha.0 snapshot",
+			oldVersion: "1.40.0-alpha.0.10+1713caffe1c",
+			newVersion: "1.40.0-11.alpha.0+deadbeef",
+			expected:   true,
+		},
+		{
+			name:       "More commits toward alpha.1",
+			oldVersion: "1.40.0-11.alpha.1+1713caffe1c",
+			newVersion: "1.40.0-12.alpha.1+deadbeef",
+			expected:   false,
+		},
+		{
+			name:       "Fewer commits toward alpha.1",
+			oldVersion: "1.40.0-12.alpha.1+1713caffe1c",
+			newVersion: "1.40.0-11.alpha.1+deadbeef",
+			expected:   true,
+		},
+		{
+			name:       "Tagged alpha.1 after snapshot toward alpha.1",
+			oldVersion: "1.40.0-11.alpha.1+1713caffe1c",
+			newVersion: "1.40.0-alpha.1+deadbeef",
+			expected:   false,
+		},
+		{
+			name:       "Snapshot toward alpha.1 after tagged alpha.1",
+			oldVersion: "1.40.0-alpha.1+1713caffe1c",
+			newVersion: "1.40.0-11.alpha.1+deadbeef",
+			expected:   true,
+		},
+		{
+			name:       "Snapshot after previous minor",
+			oldVersion: "1.39.0+1713caffe1c",
+			newVersion: "1.40.0-33.alpha.0+deadbeef",
+			expected:   false,
+		},
+		{
+			name:       "Snapshot toward alpha.0 after newer patch of previous minor",
+			oldVersion: "1.40.1+1713caffe1c",
+			newVersion: "1.40.0-33.alpha.0+deadbeef",
+			expected:   true,
+		},
 	} {
 		oldVersion := semver.MustParse(tc.oldVersion)
 		newVersion := semver.MustParse(tc.newVersion)

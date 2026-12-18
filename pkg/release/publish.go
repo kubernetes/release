@@ -18,6 +18,7 @@ package release
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -322,7 +323,102 @@ func (p *Publisher) VerifyLatestUpdate(
 	return true, nil
 }
 
+// preReleaseOrder describes where a version sits in the sequence of
+// pre-releases: which release it leads to or follows, whether it is a snapshot
+// of a not yet tagged release, the tagged release itself, or a snapshot after
+// it, and the commit distance.
+type preReleaseOrder struct {
+	labelRank, num uint64
+	// 0: snapshot before the tag (<distance>.<label>.<N>), 1: the tag
+	// (<label>.<N>), 2: snapshot after the tag (<label>.<N>.<distance>).
+	kind     int
+	distance uint64
+}
+
+// parsePreReleaseOrder returns false for pre-releases it does not know about.
+func parsePreReleaseOrder(v semver.Version) (o preReleaseOrder, ok bool) {
+	if len(v.Pre) == 0 {
+		// Final release, after all pre-releases.
+		return preReleaseOrder{labelRank: 3, kind: 1}, true
+	}
+
+	pre := v.Pre
+	upcoming := isUpcomingPreRelease(pre)
+
+	if upcoming {
+		o.distance = pre[0].VersionNum
+		pre = pre[1:]
+	}
+
+	if len(pre) < 2 || pre[0].IsNum || !pre[1].IsNum || len(pre) > 3 {
+		return o, false
+	}
+
+	switch pre[0].String() {
+	case ReleaseTypeAlpha:
+		o.labelRank = 0
+	case ReleaseTypeBeta:
+		o.labelRank = 1
+	case ReleaseTypeRC:
+		o.labelRank = 2
+	default:
+		return o, false
+	}
+
+	o.num = pre[1].VersionNum
+
+	switch {
+	case upcoming:
+		o.kind = 0
+	case len(pre) == 3 && pre[2].IsNum:
+		o.kind = 2
+		o.distance = pre[2].VersionNum
+	case len(pre) == 2:
+		o.kind = 1
+	default:
+		return o, false
+	}
+
+	return o, true
+}
+
+func (o preReleaseOrder) compare(other preReleaseOrder) int {
+	for _, c := range []int{
+		cmp.Compare(o.labelRank, other.labelRank),
+		cmp.Compare(o.num, other.num),
+		cmp.Compare(o.kind, other.kind),
+		cmp.Compare(o.distance, other.distance),
+	} {
+		if c != 0 {
+			return c
+		}
+	}
+
+	return 0
+}
+
+// IsUpToDate returns true if newVersion is not newer than oldVersion.
 func IsUpToDate(oldVersion, newVersion semver.Version) bool {
+	// Snapshots before a tagged pre-release (v1.40.0-11.alpha.1) sort before
+	// older pre-releases (v1.40.0-alpha.0.10) with plain semver because of the
+	// leading number. Order by the release they lead up to instead.
+	if isUpcomingPreRelease(oldVersion.Pre) || isUpcomingPreRelease(newVersion.Pre) {
+		oldOrder, oldOK := parsePreReleaseOrder(oldVersion)
+		newOrder, newOK := parsePreReleaseOrder(newVersion)
+
+		if oldOK && newOK {
+			core := func(v semver.Version) semver.Version {
+				return semver.Version{Major: v.Major, Minor: v.Minor, Patch: v.Patch}
+			}
+
+			if c := core(newVersion).Compare(core(oldVersion)); c != 0 {
+				return c < 0
+			}
+
+			return newOrder.compare(oldOrder) <= 0
+		}
+	}
+
 	oldPre := oldVersion.Pre
 	newPre := newVersion.Pre
 
