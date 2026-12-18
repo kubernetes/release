@@ -27,9 +27,11 @@ ARG TARGETPLATFORM
 ARG DEBIAN_FRONTEND=noninteractive
 
 # the default value for KUBE_DYNAMIC_CROSSPLATFORMS and KUBE_CROSSPLATFORMS is set for
-# backward compatibility with the old Dockerfile. 
-ARG KUBE_DYNAMIC_CROSSPLATFORMS="arm64 armhf i386 ppc64el s390x"
-ARG KUBE_CROSSPLATFORMS="linux/386 linux/arm linux/arm64 linux/ppc64le linux/s390x darwin/amd64 windows/amd64 windows/386"
+# backward compatibility with the old Dockerfile.
+# The default BASEIMAGE is debian:stable-slim (trixie or newer), the first
+# release with an official riscv64 architecture, hence riscv64 is included here.
+ARG KUBE_DYNAMIC_CROSSPLATFORMS="arm64 armhf i386 ppc64el s390x riscv64"
+ARG KUBE_CROSSPLATFORMS="linux/386 linux/arm linux/arm64 linux/ppc64le linux/s390x linux/riscv64 darwin/amd64 windows/amd64 windows/386"
 
 ENV KUBE_DYNAMIC_CROSSPLATFORMS=${KUBE_DYNAMIC_CROSSPLATFORMS}
 ENV KUBE_CROSSPLATFORMS=${KUBE_CROSSPLATFORMS}
@@ -100,12 +102,14 @@ RUN targetArch=$(echo $TARGETPLATFORM | cut -f2 -d '/') \
   fi
 
 RUN targetArch=$(echo $TARGETPLATFORM | cut -f2 -d '/') \
-  && if [ ${targetArch} = "ppc64le" ] || [ ${targetArch} = "s390x" ]; then \
+  && if [ ${targetArch} = "ppc64le" ] || [ ${targetArch} = "s390x" ] || [ ${targetArch} = "riscv64" ]; then \
   apt-get update \
   && apt-get install -y build-essential; \
   fi
 
 ENV PROTOBUF_VERSION=23.4
+# The upstream protoc release does not ship a linux/riscv64 zip, so for riscv64
+# fall back to the protobuf-compiler package from the distro (trixie or newer).
 RUN targetArch=$(echo $TARGETPLATFORM | cut -f2 -d '/') \
   && if [ ${targetArch} = "amd64" ]; then \
   ZIPNAME="protoc-${PROTOBUF_VERSION}-linux-x86_64.zip"; \
@@ -116,13 +120,19 @@ RUN targetArch=$(echo $TARGETPLATFORM | cut -f2 -d '/') \
   elif [ ${targetArch} = "s390x" ]; then \
   ZIPNAME="protoc-${PROTOBUF_VERSION}-linux-s390_64.zip"; \
   fi \
-  && mkdir /tmp/protoc && cd /tmp/protoc \
+  && if [ -n "${ZIPNAME:-}" ]; then \
+  mkdir /tmp/protoc && cd /tmp/protoc \
   && wget "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOBUF_VERSION}/${ZIPNAME}" \
   && unzip "${ZIPNAME}" \
   && chmod -R +rX /tmp/protoc \
   && cp -pr bin /usr/local \
   && cp -pr include /usr/local \
-  && rm -rf /tmp/protoc \
+  && rm -rf /tmp/protoc; \
+  else \
+  apt-get update \
+  && apt-get install -y --no-install-recommends protobuf-compiler \
+  && rm -rf /var/lib/apt/lists/*; \
+  fi \
   && protoc --version
 
 # Get the code coverage tool and goimports

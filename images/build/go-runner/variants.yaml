@@ -7,6 +7,7 @@ variants:
     REVISION: '0'
     GO_VERSION: '1.27.4'
     DISTROLESS_IMAGE: 'static-debian13'
+    PLATFORMS: 'linux/amd64 linux/arm64 linux/ppc64le linux/s390x linux/riscv64' # trixie is the first Debian release with official riscv64 support
   go1.27-bookworm:
     CONFIG: 'go1.27-bookworm'
     IMAGE_VERSION: 'v2.4.0-go1.27.4-bookworm.0'

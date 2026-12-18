@@ -15,6 +15,7 @@ steps:
       - IMAGE_VERSION=$_IMAGE_VERSION
       - BASEIMAGE=$_BASEIMAGE
       - CONFIG=$_CONFIG
+      - PLATFORMS=$_PLATFORMS
       - HOME=/root  # for docker buildx
     args:
     - make
@@ -28,6 +29,7 @@ substitutions:
   _IMAGE_VERSION: 'codename-v0.0.0'
   _CONFIG: 'codename'
   _BASEIMAGE: 'fakedebian:fake-slim'
+  _PLATFORMS: 'linux/amd64 linux/arm64 linux/ppc64le linux/s390x'
   _REGISTRY: 'fake.repository/registry-name'
 
 tags:
