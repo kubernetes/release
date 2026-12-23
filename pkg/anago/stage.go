@@ -44,6 +44,7 @@ import (
 	"sigs.k8s.io/release-sdk/git"
 	"sigs.k8s.io/release-sdk/object"
 	"sigs.k8s.io/release-utils/command"
+	"sigs.k8s.io/release-utils/helpers"
 	"sigs.k8s.io/release-utils/log"
 
 	buildtypev1 "k8s.io/release/pkg/anago/buildtypes/v1"
@@ -166,6 +167,7 @@ type stageImpl interface {
 	Checkout(repo *git.Repo, rev string, args ...string) error
 	CurrentBranch(repo *git.Repo) (string, error)
 	CommitEmpty(repo *git.Repo, msg string) error
+	CommitVersionBump(version, msg string) (bool, error)
 	Tag(repo *git.Repo, name, message string) error
 	Merge(repo *git.Repo, rev string) error
 	ClearStageDirectory(bucket, buildVersion string) error
@@ -260,6 +262,47 @@ func (d *defaultStageImpl) CurrentBranch(repo *git.Repo) (string, error) {
 
 func (d *defaultStageImpl) CommitEmpty(repo *git.Repo, msg string) error {
 	return repo.CommitEmpty(msg)
+}
+
+// CommitVersionBump runs hack/update-version.sh for the version and commits
+// the result. It returns false if there was nothing to commit, which includes
+// branches which do not have the script yet.
+func (d *defaultStageImpl) CommitVersionBump(version, msg string) (bool, error) {
+	script := filepath.Join("hack", "update-version.sh")
+	if _, err := os.Stat(filepath.Join(gitRoot, script)); errors.Is(err, os.ErrNotExist) {
+		logrus.Infof("%s does not exist, not bumping the version", script)
+
+		return false, nil
+	}
+
+	if err := command.NewWithWorkDir(
+		gitRoot, script, strings.TrimPrefix(version, "v"),
+	).RunSuccess(); err != nil {
+		return false, fmt.Errorf("run %s: %w", script, err)
+	}
+
+	if err := command.NewWithWorkDir(gitRoot, "git", "add", "--all").RunSuccess(); err != nil {
+		return false, fmt.Errorf("stage version bump: %w", err)
+	}
+
+	status, err := command.NewWithWorkDir(
+		gitRoot, "git", "status", "--porcelain",
+	).RunSuccessOutput()
+	if err != nil {
+		return false, fmt.Errorf("get git status: %w", err)
+	}
+
+	if strings.TrimSpace(status.Output()) == "" {
+		return false, nil
+	}
+
+	if err := command.NewWithWorkDir(
+		gitRoot, "git", "commit", "-m", msg,
+	).RunSuccess(); err != nil {
+		return false, fmt.Errorf("commit version bump: %w", err)
+	}
+
+	return true, nil
 }
 
 func (d *defaultStageImpl) Tag(repo *git.Repo, name, message string) error {
@@ -471,6 +514,24 @@ func (d *DefaultStage) PrepareWorkspace() error {
 	return nil
 }
 
+// versionBumpMessage returns the subject of the commit which updates the
+// version in the source code, for example "Bump version to 1.39 rc.0".
+func versionBumpMessage(version string) string {
+	sv, err := helpers.TagStringToSemver(version)
+	if err != nil || len(sv.Pre) == 0 {
+		return "Bump version to " + strings.TrimPrefix(version, "v")
+	}
+
+	pre := make([]string, 0, len(sv.Pre))
+	for _, p := range sv.Pre {
+		pre = append(pre, p.String())
+	}
+
+	return fmt.Sprintf(
+		"Bump version to %d.%d %s", sv.Major, sv.Minor, strings.Join(pre, "."),
+	)
+}
+
 func (d *DefaultStage) TagRepository() error {
 	repo, err := d.impl.OpenRepo(gitRoot)
 	if err != nil {
@@ -596,15 +657,24 @@ func (d *DefaultStage) TagRepository() error {
 		//   - https://github.com/kubernetes/release/issues/1080
 		//   - https://github.com/kubernetes/kubernetes/pull/88074
 
-		// When tagging a release branch, always create an empty commit:
+		// When tagging a release branch, always create a commit. The source
+		// code contains the version, so it gets bumped first. If there is
+		// nothing to bump, the commit is empty.
 		if strings.HasPrefix(branch, "release-") {
-			logrus.Infof("Creating empty release commit for tag %s", version)
+			bumped, err := d.impl.CommitVersionBump(version, versionBumpMessage(version))
+			if err != nil {
+				return fmt.Errorf("bump version to %s: %w", version, err)
+			}
 
-			if err := d.impl.CommitEmpty(
-				repo,
-				"Release commit for Kubernetes "+version,
-			); err != nil {
-				return fmt.Errorf("create empty release commit: %w", err)
+			if !bumped {
+				logrus.Infof("Creating empty release commit for tag %s", version)
+
+				if err := d.impl.CommitEmpty(
+					repo,
+					"Release commit for Kubernetes "+version,
+				); err != nil {
+					return fmt.Errorf("create empty release commit: %w", err)
+				}
 			}
 		}
 
