@@ -49,8 +49,14 @@ IMAGE_VERSION = $(KUBERNETES_VERSION)-$(BUILD_METADATA)
 
 PLATFORMS ?= linux/amd64 linux/arm64 linux/ppc64le linux/s390x
 
-KUBE_DYNAMIC_CROSSPLATFORMS ?= "arm64 armhf i386 ppc64el s390x"
-KUBE_CROSSPLATFORMS ?= "linux/386 linux/arm linux/arm64 linux/ppc64le linux/s390x darwin/amd64 windows/amd64 windows/386"
+# trixie is the first Debian release with an official riscv64 architecture, so
+# the riscv64 cross toolchain and precompiled stdlib only exist there. Older
+# codenames keep their original package set to avoid breaking their jobs.
+RISCV64_CROSS := $(if $(filter trixie,$(OS_CODENAME)),riscv64,)
+RISCV64_STD := $(if $(filter trixie,$(OS_CODENAME)),linux/riscv64,)
+
+KUBE_DYNAMIC_CROSSPLATFORMS ?= "arm64 armhf i386 ppc64el s390x $(RISCV64_CROSS)"
+KUBE_CROSSPLATFORMS ?= "linux/386 linux/arm linux/arm64 linux/ppc64le linux/s390x $(RISCV64_STD) darwin/amd64 windows/amd64 windows/386"
 
 ARCHS = $(patsubst linux/%,%,$(PLATFORMS))
 

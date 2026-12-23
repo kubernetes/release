@@ -3,6 +3,7 @@ variants:
     CONFIG: 'trixie'
     IMAGE_VERSION: 'trixie-v1.0.1'
     BASEIMAGE: 'debian:trixie-slim'
+    PLATFORMS: 'linux/amd64 linux/arm64 linux/ppc64le linux/s390x linux/riscv64' # trixie is the first Debian release with official riscv64 support
   bookworm:
     CONFIG: 'bookworm'
     IMAGE_VERSION: 'bookworm-v1.0.9'

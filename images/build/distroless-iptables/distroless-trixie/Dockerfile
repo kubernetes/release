@@ -27,10 +27,12 @@ RUN apt-get -y update && \
         libmnl-dev libnftnl-dev libxtables-dev
 
 # Build nftables
+# NOTE: plain `tar xf` fails under qemu-emulated riscv64 (directory mode restore
+# gets EPERM); these flags are verified to work and irrelevant for building.
 ADD --checksum=sha256:bef0c9cfdca5f8b988957046c2cb33ef9869730593da0eacae4748201acf1116 https://netfilter.org/projects/nftables/files/nftables-1.0.6.1.tar.xz /
 COPY patches /patches
 COPY setup-metadata.sh /setup-metadata.sh
-RUN cd / && tar xf /nftables-1.0.6.1.tar.xz && cd nftables-1.0.6.1 && \
+RUN cd / && tar xf /nftables-1.0.6.1.tar.xz --no-same-owner --no-same-permissions && cd nftables-1.0.6.1 && \
     for p in $(cat /patches/series); do patch -p1 --forward < "/patches/$p" || exit 1; done && \
     ./configure --with-json --with-xtables --disable-man-doc --enable-static --disable-shared --sbindir=/usr/sbin && make && make install && \
     /setup-metadata.sh
