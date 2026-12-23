@@ -27,7 +27,7 @@ record:
 | `nomock`        | Whether the stage staged to the production locations (`_NOMOCK`).        |
 | `entryPoint`    | Cloud Build configuration of a stage.                                    |
 | `substitutions` | The substitutions the stage build was submitted with, without `_GCP_USER_TAG`, which names who submitted it. |
-| `steps`         | The steps of the stage build: their image `name`, `entrypoint` and `args`. |
+| `steps`         | The steps of the stage build: their `id`, image `name`, `entrypoint`, `args`, `script` and `waitFor`. |
 
 ### Internal parameters
 
@@ -38,12 +38,28 @@ record:
 ### Resolved dependencies
 
 - Kubernetes, always first, at `_K8S_ORG` and `_K8S_REPO`, or
-  kubernetes/kubernetes like `krel stage` without them: with the commit
-  Cloud Build checked out when that repository is the source of the stage
-  build, and otherwise at the `_K8S_REF` the stage checked out itself, with
-  the commit only when `_K8S_REF` is one. Stages that clone Kubernetes in a
-  step, as `gcb/stage` does today, record the ref, usually `HEAD`, and the
-  commit only through `_BUILDVERSION`.
+  kubernetes/kubernetes like `krel stage` without them, recorded from the
+  first of these that the stage build has:
+  - The commit Cloud Build checked out, when that repository is the source
+    of the stage build.
+  - The commit the first step recorded, when it has the ID
+    `kubernetes-commit`, Kubernetes is kubernetes/kubernetes and `_K8S_REF`
+    is empty or `HEAD`: the stage trigger config clones Kubernetes in it,
+    outside of `/workspace`, with an image pinned by digest and without
+    running anything of the stage, resolves the commit of `_BUILDVERSION`
+    on `_RELEASE_BRANCH`, and writes it to `$BUILDER_OUTPUT/output`. Cloud Build keeps that in the
+    build record by step index (`results.buildStepOutputs`). The signing
+    build refuses the stage if that step didn't succeed, if a later step
+    doesn't wait for it, directly or through other steps (`-` in `waitFor`
+    doesn't), if the commit isn't the one of `_BUILDVERSION`, which needs
+    its `+commit` suffix, or if Kubernetes as the Cloud Build source is at
+    another one. `krel release` checks the commit against the build version
+    again, and `krel stage` fails on a release branch of Kubernetes whose tip
+    isn't that commit, so it is the one that got built.
+  - Otherwise, the `_K8S_REF` the stage checked out itself, with the commit
+    only when `_K8S_REF` is one. Stages that clone Kubernetes later, as
+    `gcb/stage` does today, record the ref, usually `HEAD`, and the commit
+    only through `_BUILDVERSION`.
 - kubernetes/release at the `_TOOL_ORG`, `_TOOL_REPO` and `_TOOL_REF` the
   stage ran krel from, with the commit when `_TOOL_REF` is one.
 - The image of each step, by the SHA-256 digest Cloud Build resolved, once

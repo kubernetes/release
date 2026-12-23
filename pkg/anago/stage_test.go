@@ -1005,6 +1005,85 @@ func TestGenerateBillOfMaterialsChecksOutReleaseBranch(t *testing.T) {
 	require.Equal(t, []string{"checkout release-1.38", "generate source SBOM"}, steps)
 }
 
+func TestTagRepositoryBranchTip(t *testing.T) {
+	rcVersions := release.NewReleaseVersions("v1.20.0-rc.1", "", "v1.20.0-rc.1", "", "")
+	betaVersions := release.NewReleaseVersions("v1.21.0-beta.1", "", "", "v1.21.0-beta.1", "")
+
+	officialVersions := release.NewReleaseVersions("v1.20.0", "v1.20.0", "", "v1.20.1-beta.0", "")
+
+	for name, tc := range map[string]struct {
+		versions      *release.Versions
+		releaseBranch string
+		head          string
+		fork          bool
+		err           string
+	}{
+		"two versions on a release branch at the build version": {
+			versions: officialVersions, releaseBranch: "release-1.20", head: "build-version-commit",
+		},
+		"release branch of a fork past the build version": {
+			versions: rcVersions, releaseBranch: "release-1.20", head: "newer-tip", fork: true,
+		},
+		"release branch at the build version": {
+			versions: rcVersions, releaseBranch: "release-1.20", head: "build-version-commit",
+		},
+		"release branch past the build version": {
+			versions: rcVersions, releaseBranch: "release-1.20", head: "newer-tip",
+			err: "branch release-1.20 is at newer-tip, not at the commit build-version-commit",
+		},
+		"default branch past the build version": {
+			versions: betaVersions, releaseBranch: git.DefaultBranch, head: "newer-tip",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			opts := anago.DefaultStageOptions()
+			opts.BuildVersion = "v1.20.0-rc.0.358+4628c605aadb9b"
+			opts.ReleaseBranch = tc.releaseBranch
+			state := anago.DefaultState()
+			require.NoError(t, opts.Validate(state))
+
+			sut := anago.NewDefaultStage(opts)
+
+			state.SetVersions(tc.versions)
+			sut.SetState(&anago.StageState{State: state})
+
+			if tc.fork {
+				t.Setenv("K8S_ORG", "someone")
+			}
+
+			// After the first release commit, the tip moves past the build
+			// version, which only the first version may check.
+			mock := &anagofakes.FakeStageImpl{}
+			mock.RevParseTagReturns("", err)
+			mock.CurrentBranchReturns(tc.releaseBranch, nil)
+			mock.RevParseCalls(func(_ *git.Repo, rev string) (string, error) {
+				if rev == "HEAD" {
+					if mock.CommitEmptyCallCount() > 0 {
+						return "release-commit", nil
+					}
+
+					return tc.head, nil
+				}
+
+				return "build-version-commit", nil
+			})
+			sut.SetImpl(mock)
+
+			err := sut.TagRepository()
+			if tc.err == "" {
+				require.NoError(t, err)
+				require.Equal(t, len(tc.versions.Ordered()), mock.TagCallCount())
+
+				return
+			}
+
+			require.ErrorContains(t, err, tc.err)
+			require.Zero(t, mock.CommitEmptyCallCount())
+			require.Zero(t, mock.TagCallCount())
+		})
+	}
+}
+
 func TestTagRepositoryIdempotent(t *testing.T) {
 	// Test with single version to isolate the issue
 	singleVersions := release.NewReleaseVersions(
