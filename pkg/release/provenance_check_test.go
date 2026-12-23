@@ -342,76 +342,114 @@ func TestVerifyStageProvenance(t *testing.T) {
 		stagePredicate(t, StageProvenanceBuilder, "github.com/kubernetes/kubernetes"))
 
 	for _, tc := range []struct {
-		name   string
-		data   []byte
-		verify func(plattestation.Envelope) error
-		err    string
+		name    string
+		data    []byte
+		verify  func(plattestation.Envelope) error
+		signers []string
+		err     string
 	}{
 		{
-			name:   "SLSA v1 provenance signed by the stage signer",
-			data:   signedProvenance(t, v1, inTotoPayloadType),
-			verify: verifiedBy(t, StageProvenanceSigner),
+			name:    "SLSA v1 provenance signed by the stage signer",
+			data:    signedProvenance(t, v1, inTotoPayloadType),
+			verify:  verifiedBy(t, StageProvenanceSigner),
+			signers: []string{StageProvenanceSigner},
 		},
 		{
-			name:   "SLSA v0.2 provenance signed by the stage signer",
-			data:   signedProvenance(t, statement("https://slsa.dev/provenance/v0.2", v02), inTotoPayloadType),
-			verify: verifiedBy(t, StageProvenanceSigner),
+			name:    "mock stage provenance for a mock release",
+			data:    signedProvenance(t, v1, inTotoPayloadType),
+			verify:  verifiedBy(t, MockStageProvenanceSigner),
+			signers: StageProvenanceSignersFor(TestBucket),
 		},
 		{
-			name:   "bare statement",
-			data:   v1,
-			verify: verifiedBy(t, StageProvenanceSigner),
-			err:    "not a sigstore bundle",
+			name:    "mock stage provenance signed before the mock signer for a mock release",
+			data:    signedProvenance(t, v1, inTotoPayloadType),
+			verify:  verifiedBy(t, StageProvenanceSigner),
+			signers: StageProvenanceSignersFor(TestBucket),
 		},
 		{
-			name:   "another payload type",
-			data:   signedProvenance(t, v1, "application/octet-stream"),
-			verify: verifiedBy(t, StageProvenanceSigner),
-			err:    "payload is not an intoto attestation",
+			name:    "provenance by another signer for a mock release",
+			data:    signedProvenance(t, v1, inTotoPayloadType),
+			verify:  verifiedBy(t, otherSigner),
+			signers: StageProvenanceSignersFor(TestBucket),
+			err:     "verified signer does not match",
 		},
 		{
-			name:   "no DSSE envelope",
-			data:   []byte(`{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json"}`),
-			verify: verifiedBy(t, StageProvenanceSigner),
-			err:    "no dsse envelope",
+			name:    "mock stage provenance for a nomock release",
+			data:    signedProvenance(t, v1, inTotoPayloadType),
+			verify:  verifiedBy(t, MockStageProvenanceSigner),
+			signers: StageProvenanceSignersFor(ProductionBucket),
+			err:     "verified signer does not match",
 		},
 		{
-			name:   "malformed bundle",
-			data:   []byte(`{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json", "dsseEnvelope": 42}`),
-			verify: verifiedBy(t, StageProvenanceSigner),
-			err:    "parsing sigstore bundle",
+			name:    "SLSA v0.2 provenance signed by the stage signer",
+			data:    signedProvenance(t, statement("https://slsa.dev/provenance/v0.2", v02), inTotoPayloadType),
+			verify:  verifiedBy(t, StageProvenanceSigner),
+			signers: []string{StageProvenanceSigner},
 		},
 		{
-			name:   "signed by another identity",
-			data:   signedProvenance(t, v1, inTotoPayloadType),
-			verify: verifiedBy(t, otherSigner),
-			err:    "verified signer does not match",
+			name:    "bare statement",
+			data:    v1,
+			verify:  verifiedBy(t, StageProvenanceSigner),
+			signers: []string{StageProvenanceSigner},
+			err:     "not a sigstore bundle",
 		},
 		{
-			name:   "signature not verified",
-			data:   signedProvenance(t, v1, inTotoPayloadType),
-			verify: func(plattestation.Envelope) error { return nil },
-			err:    "not signed or signature did not verify",
+			name:    "another payload type",
+			data:    signedProvenance(t, v1, "application/octet-stream"),
+			verify:  verifiedBy(t, StageProvenanceSigner),
+			signers: []string{StageProvenanceSigner},
+			err:     "payload is not an intoto attestation",
 		},
 		{
-			name:   "signature verification error",
-			data:   signedProvenance(t, v1, inTotoPayloadType),
-			verify: func(plattestation.Envelope) error { return os.ErrInvalid },
-			err:    "verifying signatures",
+			name:    "no DSSE envelope",
+			data:    []byte(`{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json"}`),
+			verify:  verifiedBy(t, StageProvenanceSigner),
+			signers: []string{StageProvenanceSigner},
+			err:     "no dsse envelope",
+		},
+		{
+			name:    "malformed bundle",
+			data:    []byte(`{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json", "dsseEnvelope": 42}`),
+			verify:  verifiedBy(t, StageProvenanceSigner),
+			signers: []string{StageProvenanceSigner},
+			err:     "parsing sigstore bundle",
+		},
+		{
+			name:    "signed by another identity",
+			data:    signedProvenance(t, v1, inTotoPayloadType),
+			verify:  verifiedBy(t, otherSigner),
+			signers: []string{StageProvenanceSigner},
+			err:     "verified signer does not match",
+		},
+		{
+			name:    "signature not verified",
+			data:    signedProvenance(t, v1, inTotoPayloadType),
+			verify:  func(plattestation.Envelope) error { return nil },
+			signers: []string{StageProvenanceSigner},
+			err:     "not signed or signature did not verify",
+		},
+		{
+			name:    "signature verification error",
+			data:    signedProvenance(t, v1, inTotoPayloadType),
+			verify:  func(plattestation.Envelope) error { return os.ErrInvalid },
+			signers: []string{StageProvenanceSigner},
+			err:     "verifying signatures",
 		},
 		{
 			name: "built from another repository",
 			data: signedProvenance(t, statement("https://slsa.dev/provenance/v1",
 				stagePredicate(t, StageProvenanceBuilder, "github.com/someone/kubernetes")), inTotoPayloadType),
-			verify: verifiedBy(t, StageProvenanceSigner),
-			err:    "source-repo-match",
+			verify:  verifiedBy(t, StageProvenanceSigner),
+			signers: []string{StageProvenanceSigner},
+			err:     "source-repo-match",
 		},
 		{
 			name: "built by another builder",
 			data: signedProvenance(t, statement("https://slsa.dev/provenance/v1",
 				stagePredicate(t, "https://example.com/builder", "github.com/kubernetes/kubernetes")), inTotoPayloadType),
-			verify: verifiedBy(t, StageProvenanceSigner),
-			err:    "builder-id-trusted",
+			verify:  verifiedBy(t, StageProvenanceSigner),
+			signers: []string{StageProvenanceSigner},
+			err:     "builder-id-trusted",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -419,7 +457,7 @@ func TestVerifyStageProvenance(t *testing.T) {
 
 			impl := &defaultProvenanceCheckerImpl{verifySignatures: tc.verify}
 
-			payload, err := impl.verifyStageProvenance(tc.data, "github.com/kubernetes/kubernetes")
+			payload, err := impl.verifyStageProvenance(tc.data, "github.com/kubernetes/kubernetes", tc.signers)
 			if tc.err == "" {
 				require.NoError(t, err)
 
@@ -435,11 +473,69 @@ func TestVerifyStageProvenance(t *testing.T) {
 	}
 }
 
+func TestProcessAttestationSignersOfBucket(t *testing.T) {
+	t.Parallel()
+
+	const buildVersion = "v1.36.0-alpha.1.10+abcdef0123456"
+
+	data, err := protojson.Marshal(&intoto.Statement{
+		Type:          intoto.StatementTypeUri,
+		PredicateType: "https://slsa.dev/provenance/v1",
+		Subject: []*intoto.ResourceDescriptor{{
+			Name:   object.GcsPrefix + ProductionBucket + "/stage/" + buildVersion + "/src.tar.gz",
+			Digest: map[string]string{"sha256": strings.Repeat("a", 64)},
+		}},
+		Predicate: stagePredicate(t, StageProvenanceBuilder, "github.com/kubernetes/kubernetes"),
+	})
+	require.NoError(t, err)
+
+	stageDir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(stageDir, buildVersion), 0o755))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(stageDir, buildVersion, ProvenanceFilename), signedProvenance(t, data, inTotoPayloadType), 0o600,
+	))
+
+	for _, tc := range []struct {
+		bucket, signer string
+		err            string
+	}{
+		{bucket: ProductionBucket, signer: StageProvenanceSigner},
+		{bucket: ProductionBucket, signer: MockStageProvenanceSigner, err: "verified signer does not match"},
+		{bucket: TestBucket, signer: MockStageProvenanceSigner},
+		{bucket: TestBucket, signer: StageProvenanceSigner},
+	} {
+		impl := &defaultProvenanceCheckerImpl{verifySignatures: verifiedBy(t, tc.signer)}
+		opts := &ProvenanceCheckerOptions{StageBucket: tc.bucket, StageDirectory: stageDir}
+
+		_, err := impl.processAttestation(opts, buildVersion)
+		if tc.err == "" {
+			require.NoError(t, err, "%s signed by %s", tc.bucket, tc.signer)
+		} else {
+			require.ErrorContains(t, err, tc.err, "%s signed by %s", tc.bucket, tc.signer)
+		}
+	}
+}
+
+func TestStageProvenanceSignersFor(t *testing.T) {
+	t.Parallel()
+
+	// Only the production signer for the production bucket, the mock signer
+	// and, for mock stages signed before it, the production one elsewhere.
+	production := []string{StageProvenanceSigner}
+	mock := []string{MockStageProvenanceSigner, StageProvenanceSigner}
+
+	require.Equal(t, production, StageProvenanceSignersFor(ProductionBucket))
+	require.Equal(t, production, StageProvenanceSignersFor("gs://"+ProductionBucket))
+	require.Equal(t, mock, StageProvenanceSignersFor(TestBucket))
+	require.Equal(t, mock, StageProvenanceSignersFor("some-bucket"))
+	require.Equal(t, mock, StageProvenanceSignersFor(""))
+}
+
 func TestVerifyStageProvenanceUnsigned(t *testing.T) {
 	t.Parallel()
 
 	_, err := (&defaultProvenanceCheckerImpl{}).verifyStageProvenance(
-		[]byte(`{"_type": "https://in-toto.io/Statement/v1"}`), "github.com/kubernetes/kubernetes",
+		[]byte(`{"_type": "https://in-toto.io/Statement/v1"}`), "github.com/kubernetes/kubernetes", []string{StageProvenanceSigner},
 	)
 	require.ErrorIs(t, err, ErrStageProvenanceUnsigned)
 }
@@ -471,7 +567,7 @@ func TestVerifyStageProvenanceSigned(t *testing.T) {
 
 	impl := &defaultProvenanceCheckerImpl{}
 
-	payload, err := impl.verifyStageProvenance(data, "github.com/kubernetes/kubernetes")
+	payload, err := impl.verifyStageProvenance(data, "github.com/kubernetes/kubernetes", []string{StageProvenanceSigner})
 	require.NoError(t, err)
 
 	statement := &intoto.Statement{}
@@ -480,7 +576,7 @@ func TestVerifyStageProvenanceSigned(t *testing.T) {
 	require.Len(t, statement.GetSubject(), 451)
 
 	// The provenance is about another source repository.
-	_, err = impl.verifyStageProvenance(data, "github.com/someone/kubernetes")
+	_, err = impl.verifyStageProvenance(data, "github.com/someone/kubernetes", []string{StageProvenanceSigner})
 	require.ErrorContains(t, err, "source-repo-match")
 
 	// A changed subject digest in the statement, with everything else left
@@ -497,6 +593,6 @@ func TestVerifyStageProvenanceSigned(t *testing.T) {
 	data, err = protojson.Marshal(bundle)
 	require.NoError(t, err)
 
-	_, err = impl.verifyStageProvenance(data, "github.com/kubernetes/kubernetes")
+	_, err = impl.verifyStageProvenance(data, "github.com/kubernetes/kubernetes", []string{StageProvenanceSigner})
 	require.ErrorContains(t, err, "statement signature did not verify")
 }

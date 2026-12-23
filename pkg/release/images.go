@@ -62,9 +62,24 @@ type Images struct {
 func NewImages() *Images {
 	return &Images{
 		imageImpl:      &defaultImageImpl{},
-		signer:         sign.New(sign.Default()),
+		signer:         sign.New(imageSignerOptions(os.Getenv("GOOGLE_SERVICE_ACCOUNT_NAME"))),
 		signingEnabled: true,
 	}
+}
+
+// imageSignerOptions returns the options of the image signer, which checks
+// each signature right after signing. With the service account the images
+// get signed as, from GOOGLE_SERVICE_ACCOUNT_NAME, it expects exactly that
+// one, so that the mock staging signer works too, which the default
+// identities don't include.
+func imageSignerOptions(serviceAccount string) *sign.Options {
+	opts := sign.Default()
+	if serviceAccount != "" {
+		opts.CertIdentity = serviceAccount
+		opts.CertIdentityRegexp = ""
+	}
+
+	return opts
 }
 
 // SetImpl can be used to set the internal image implementation.

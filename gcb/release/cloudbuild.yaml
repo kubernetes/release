@@ -45,12 +45,12 @@ steps:
       - "K8S_ORG=${_K8S_ORG}"
       - "K8S_REPO=${_K8S_REPO}"
       - "K8S_REF=${_K8S_REF}"
-      - GOOGLE_SERVICE_ACCOUNT_NAME=krel-staging@k8s-releng-prod.iam.gserviceaccount.com
+      - "GOOGLE_SERVICE_ACCOUNT_NAME=${_STAGING_SIGNER}"
     args:
       - "bin/krel"
       - "sign"
       - "blobs"
-      - "--certificate-identity=krel-staging@k8s-releng-prod.iam.gserviceaccount.com"
+      - "--certificate-identity=${_STAGING_SIGNER}"
       - "--certificate-oidc-issuer=https://accounts.google.com"
       - "--log-level=${_LOG_LEVEL}"
       - "${_KUBERNETES_GCS_BUCKET}"
@@ -65,7 +65,7 @@ steps:
       - "K8S_REPO=${_K8S_REPO}"
       - "K8S_REF=${_K8S_REF}"
       - "FASTLY_SERVICE_NAME=${_FASTLY_SERVICE_NAME}"
-      - GOOGLE_SERVICE_ACCOUNT_NAME=krel-staging@k8s-releng-prod.iam.gserviceaccount.com
+      - "GOOGLE_SERVICE_ACCOUNT_NAME=${_STAGING_SIGNER}"
     secretEnv:
       - GITHUB_TOKEN
       - FASTLY_API_TOKEN
@@ -122,3 +122,10 @@ substitutions:
   # _GIT_TAG will be filled with a git-based tag of the form vYYYYMMDD-hash, and
   # can be used as a substitution
   _GIT_TAG: "12345"
+
+  # _STAGING_SIGNER is set by krel gcb to the service account the release
+  # files and their provenance get signed as, and the signatures of an
+  # earlier run of the release get checked against: krel-staging for nomock
+  # releases, krel-staging-mock for mock ones, whose stages may build forks.
+  # We default to the mock signer.
+  _STAGING_SIGNER: "krel-staging-mock@k8s-releng-prod.iam.gserviceaccount.com"
